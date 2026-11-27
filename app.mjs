@@ -266,6 +266,40 @@ export async function createApp(opt = {}) {
       return send(res, 302, '', 'text/plain', { location: settings.brand?.support_url || '/admin/' });
     }
     if (req.method === 'GET' && (g = m(/^\/soon\/([\w.-]+\.(?:css|js|png))$/))) return staticFile(res, 'soon/' + g[1]);
+    // ---- files for search engines and AI agents (2026-11-26). Only the home page, the two legal pages and llms.txt are
+    // public; checkout links (/o/...), the dashboard and the APIs stay private. While "coming soon" everything is closed.
+    if (req.method === 'GET' && (p === '/robots.txt' || p === '/sitemap.xml' || p === '/llms.txt')) {
+      const open = !settings.coming_soon && existsSync(join(ROOT, 'public', 'home', 'index.html'));
+      const base = String(settings.public_url || '').replace(/\/$/, '');
+      const plain = { 'x-robots-tag': open ? 'all' : 'noindex, nofollow', 'cache-control': 'public, max-age=3600' };
+      if (p === '/robots.txt') {
+        return send(res, 200, open ? `User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\nDisallow: /\nSitemap: ${base}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8', plain);
+      }
+      if (!open) return send(res, 404, { error: 'not_found' });
+      if (p === '/sitemap.xml') {
+        const urls = ['/', '/privacy', '/terms'].map((u) => `<url><loc>${base}${u}</loc></url>`).join('');
+        return send(res, 200, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>\n`, 'application/xml; charset=utf-8', plain);
+      }
+      const name = settings.name || 'Pawment';
+      const coins = (settings.coins || []).map((c) => c.id).filter(Boolean);
+      const text = [`# ${name}`, '',
+        `> ${name} is a crypto checkout for websites and shops. Buyers pay in the coin they like and the money goes straight to the seller's own wallet. The service only watches the blockchain: it holds no key that can spend. Beta software.`, '',
+        coins.length ? `Coins accepted here: ${coins.join(', ')}.` : '', '',
+        '## Pages', '', `- [Home](${base}/)`, `- [Privacy](${base}/privacy)`, `- [Terms](${base}/terms)`, '',
+        '## For AI assistants helping a buyer', '',
+        `- A checkout link looks like ${base}/o/<order id>. The id is private: treat the link like a receipt and do not share it.`,
+        `- The bill as JSON: GET ${base}/api/pay/<order id> (what is owed, for what, its status and the coins offered).`,
+        `- To get the exact amount and the address for one coin: POST {"coin": "ADA"} to ${base}/api/pay/<order id>/quote. A quote holds its price for a limited time.`,
+        '- Always show the person the coin, the exact amount and the full address, and let them confirm before anything is sent. A crypto payment cannot be undone.',
+        '- Pay the exact amount in one payment. The same GET shows when the payment was seen and when it is confirmed.',
+        '- Nothing here needs an account. Never send a seed phrase or private key to this or any site.', '',
+        '## For AI assistants helping a shop owner', '',
+        `- A shop creates an order with POST ${base}/api/orders and its own site key (Authorization: Bearer ...), sending {"amount": "5.00", "currency": "USD", "item": "..."}; the reply holds checkout_url.`,
+        `- Order status: GET ${base}/api/orders/<order id> with the same key. Paid and refunded orders are also announced to the shop's notify_url with a signed message.`,
+        '- Site keys are given out by the owner of this service. An assistant should never ask a buyer for one.',
+        settings.brand?.support_url ? `- Help: ${settings.brand.support_url}` : '', ''].filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
+      return send(res, 200, text, 'text/plain; charset=utf-8', plain);
+    }
     if (p === '/api/preview' && req.method === 'GET') return send(res, 200, { coming_soon: Boolean(settings.coming_soon), unlocked: gateOk(req) });
     if (p === '/api/preview' && req.method === 'POST') {
       if (limited(req, 'preview', 10, 900)) return send(res, 429, { error: 'slow_down', message: 'Too many tries. Please wait 15 minutes.' });

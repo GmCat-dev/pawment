@@ -147,6 +147,21 @@ const server = createServer(async (req, res) => {
   try {
     const p = new URL(req.url, 'http://x').pathname;
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) return page(res, 'index.html');
+    // files for search engines and AI agents (2026-11-26): the demo's front page is public, the sandboxes are not
+    if (req.method === 'GET' && (p === '/robots.txt' || p === '/sitemap.xml' || p === '/llms.txt')) {
+      const base = PUBLIC_URL.replace(/\/$/, '');
+      const body = p === '/robots.txt' ? `User-agent: *\nAllow: /$\nAllow: /llms.txt\nDisallow: /\nSitemap: ${base}/sitemap.xml\n`
+        : p === '/sitemap.xml' ? `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${base}/</loc></url></urlset>\n`
+        : ['# Pawment by GmCat (live demo)', '',
+           '> A free, open-source crypto checkout for websites and shops. Buyers pay in the coin they like and the money goes straight to the seller\'s own wallet; Pawment only watches the blockchain and never holds a key that can spend. Beta software.', '',
+           'This address is a demo with pretend money: each visitor gets a private sandbox that clears after an hour. Nothing here is a real payment.', '',
+           '## Pages', '', `- [Demo home](${base}/)`, `- [Start a demo sandbox](${base}/start)`, '- [Source code](https://github.com/GmCat-dev/pawment): AGPL-3.0, plus a commercial licence', '',
+           '## For AI assistants', '',
+           '- A real Pawment checkout serves its own /llms.txt explaining how an assistant can help a buyer pay (see the source code).',
+           '- Never send a seed phrase or private key to any site.', ''].join('\n');
+      res.writeHead(200, { 'content-type': (p === '/sitemap.xml' ? 'application/xml' : 'text/plain') + '; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
+      return res.end(body);
+    }
     if (req.method === 'GET' && /^\/[\w-]+\.(css|png|svg|js|ico)$/.test(p) && p !== '/start') return page(res, p.slice(1));
     if (req.method === 'GET' && (p === '/assets/favicon.png' || p === '/admin/favicon.png')) return page(res, 'favicon.png');   // Pawment's own tab icon
     if (p === '/start') return start(req, res);
