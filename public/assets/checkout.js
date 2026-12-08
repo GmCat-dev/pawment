@@ -122,11 +122,12 @@
     var started = Number(q.received) > 0 || Number(q.waiting) > 0;
     var token = Boolean(q.token);
     var net = q.chain_name || 'Cardano', isCardano = q.chain === 'cardano';
-    var FEE = { eth: 'ETH', bsc: 'BNB', polygon: 'POL', trx: 'TRX' };
+    var FEE = { eth: 'ETH', bsc: 'BNB', polygon: 'POL', base: 'ETH on Base', trx: 'TRX' };
     var WARN = {
       eth: 'Use the <strong>' + esc(net) + '</strong> network (ERC-20 for tokens), not BNB Chain or Polygon.',
       bsc: 'Use <strong>' + esc(net) + '</strong> (BEP-20), not Ethereum or opBNB.',
       polygon: 'Use the <strong>' + esc(net) + '</strong> network, not Ethereum.',
+      base: 'Use the <strong>' + esc(net) + '</strong> network, not Ethereum mainnet or another layer 2.',
       trx: 'Use the <strong>' + esc(net) + '</strong> network (TRC-20 for USDT), not Ethereum or BNB Chain.' + (token ? ' A USDT transfer on TRON costs a few TRX in network fees.' : ''),
       xmr: 'Send <strong>Monero (XMR)</strong> on the Monero network.',
       bch: 'This is <strong>Bitcoin Cash (BCH)</strong>: don\'t send Bitcoin (BTC) here.',
@@ -148,11 +149,12 @@
         (walletMsg ? '<p class="small" id="wmsg">' + walletMsg + '</p>' : '') + '</div><p class="or"><span>or scan / copy</span></p>';
       h += '<div class="qrwrap">' + qrSvg(uri) + '</div>' +
         '<div class="field"><span class="label">Send exactly</span><div class="value"><span class="big">' + esc(nice(amount, q.decimals)) + ' ' + esc(c.symbol) + '</span>' +
-        '<button type="button" class="btn-soft btn-small" data-copy="' + esc(amount) + '">Copy</button></div>' +
+        '<button type="button" class="btn-soft btn-small" data-copy="' + esc(amount) + '">Copy amount</button></div>' +
         (part ? '<span class="muted small">The rest of your ' + usd(q.usd) + ' payment</span>' : q.discount > 0 ? '<span class="muted small">' + usd(q.usd) + ' after your ' + esc(q.discount) + '% ' + esc(c.symbol) + ' discount</span>' : '<span class="muted small">' + usd(q.usd) + '</span>') + '</div>' +
         '<div class="field"><span class="label">To this ' + esc(net) + ' address</span><div class="mono">' + esc(q.address) + '</div>' +
         '<div class="value"><button type="button" class="btn-soft btn-small" data-copy="' + esc(q.address) + '">Copy address</button>' +
         '<span class="muted small">Check it ends in <span class="ending">' + esc(q.address.slice(-6)) + '</span></span></div></div>';
+      h += amountNote(q, uri, amount, c.symbol);
       if (/^[a-z][a-z0-9+.-]*:/i.test(uri) && (!token || q.chain !== 'cardano')) h += '<div class="actions"><a class="btn ' + (wl.length ? 'btn-soft' : 'btn-main') + '" href="' + esc(uri) + '">Open in wallet app</a></div>';
       h += '<div class="note note-info">' + (WARN[q.chain] || 'Send on the <strong>' + esc(net) + '</strong> network only.') +
         (token && isCardano ? ' Cardano always sends a little ADA (about 1–1.5) along with a token; your wallet adds it by itself.' : '') +
@@ -165,6 +167,17 @@
       '<button type="button" class="btn-soft" data-demo="less">Pay too little</button><button type="button" class="btn-soft" data-demo="more">Pay too much</button></div><p class="muted small">The pretend network adds a block every few seconds, so it confirms quickly.</p></div>';
     h += claimBox() + '</section>';
     return h;
+  }
+
+  /* BitAddy's real-coin tests: Trust Wallet ignores the amount in Ethereum-style QR codes, and TRON and Cardano-token QR codes
+     can't carry one at all. A missing amount is worse here than on BitAddy: on a shared address the exact amount is how the
+     payment is found. So say it plainly, in orange, wherever the wallet may not fill it in. */
+  function amountNote(q, uri, amount, symbol) {
+    var inQr = /[?&](amount|value|uint256|tx_amount)=/.test(uri);
+    var mayDrop = q.chain === 'eth' || q.chain === 'bsc' || q.chain === 'polygon' || q.chain === 'base';
+    if (inQr && !mayDrop) return '';
+    return '<div class="note note-warn" id="amount-note">' + (inQr ? 'Some wallets don\'t fill in the amount from this QR code. ' : 'Your wallet won\'t fill in the amount from this QR code. ') +
+      'Tap <strong>Copy amount</strong> and paste it into your wallet, then check it reads exactly <strong>' + esc(amount) + ' ' + esc(symbol) + '</strong> before you send.</div>';
   }
 
   function claimBox() {
@@ -194,7 +207,7 @@
     if (view.can_refund) {
       h += '<details><summary>' + (view.extra ? 'Ask for the extra back' : 'Ask for a refund') + '</summary>' +
         '<p class="muted small">You can ask until ' + esc(when(view.refund_until)) + '. The seller looks at each request (refunds for what you bought follow the seller\'s own rules) and sends refunds by hand; the network fee for sending it back comes out of the refund. Give a ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address you own: we never send it back to the address you paid from automatically, because exchanges share those.</p>' +
-        '<form class="stack" data-form="refund"><label class="label" for="raddr">Your ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address for the refund</label><input id="raddr" name="address" class="mono" autocomplete="off" spellcheck="false" placeholder="' + ({ cardano: 'addr1…', btc: 'bc1… / 1… / 3…', ltc: 'ltc1… / L… / M…', bch: 'bitcoincash:q…', grs: 'grs1… / F… / 3…', eth: '0x…', bsc: '0x…', polygon: '0x…', trx: 'T…', xmr: '4… / 8…' }[(view.quote || {}).chain] || '') + '">' +
+        '<form class="stack" data-form="refund"><label class="label" for="raddr">Your ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address for the refund</label><input id="raddr" name="address" class="mono" autocomplete="off" spellcheck="false" placeholder="' + ({ cardano: 'addr1…', btc: 'bc1… / 1… / 3…', ltc: 'ltc1… / L… / M…', bch: 'bitcoincash:q…', grs: 'grs1… / F… / 3…', eth: '0x…', bsc: '0x…', polygon: '0x…', base: '0x…', trx: 'T…', xmr: '4… / 8…' }[(view.quote || {}).chain] || '') + '">' +
         '<label class="label" for="rnote">Why (optional)</label><textarea id="rnote" name="note" maxlength="500"></textarea>' +
         '<button type="submit" class="btn-soft">Ask for a refund</button><p class="err" id="refund-msg"></p></form></details>';
     }

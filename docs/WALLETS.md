@@ -22,7 +22,7 @@ to you (when email alerts are set up).
 | **Litecoin** (LTC) | `zpub`, `Ltub`, `Mtub` or `xpub` | Electrum-LTC: Wallet → Information. Trust Wallet as above. |
 | **Bitcoin Cash** (BCH) | `xpub` | Electron Cash: Wallet → Information. |
 | **Groestlcoin** (GRS) | `zpub`, `ypub` or `xpub` | Electrum-GRS: Wallet → Information. |
-| **Ethereum, BNB Smart Chain, Polygon** (ETH, BNB, POL, USDT, USDC) | one ordinary `0x…` address (the same one works on all three) | Any wallet: MetaMask, Rabby, Trust Wallet… |
+| **Ethereum, BNB Smart Chain, Polygon, Base** (ETH, BNB, POL, USDT, USDC) | one ordinary `0x…` address (the same one works on all four) | Any wallet: MetaMask, Rabby, Trust Wallet… |
 | **TRON** (TRX, USDT) | one ordinary `T…` address | TronLink, Trust Wallet… |
 | **Monero** (XMR) | the **primary address** (starts with 4) and the **private view key** (64 characters), on two lines | Feather / Monero GUI: Wallet → Keys (or Settings → Seed & keys). The view key only lets Pawment see incoming payments. Never paste the spend key. |
 
@@ -34,5 +34,5 @@ exact amount in for the buyer.
 
 ## Test networks
 With `"network": "testnet"` Pawment uses Cardano preprod, Bitcoin/Litecoin/Bitcoin Cash testnet, Sepolia, BNB testnet,
-Polygon Amoy, TRON Nile and Monero stagenet. Test-network keys look different (`tpub`, `vpub`, `addr_test1…`), and you
+Polygon Amoy, Base Sepolia, TRON Nile and Monero stagenet. Test-network keys look different (`tpub`, `vpub`, `addr_test1…`), and you
 must set your real wallets again when you switch to mainnet. Groestlcoin has no test network here.

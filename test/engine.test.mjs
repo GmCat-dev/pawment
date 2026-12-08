@@ -437,3 +437,46 @@ test('cardano: without a Blockfrost key a busy Koios is still an error', async (
   const c = createCardano({ network: 'mainnet', fetchJson: async () => { throw new Error('api.koios.rest answered 429'); } });
   await assert.rejects(() => c.tip(), /429/);
 });
+
+test('single address: coins already sitting there before the order are not taken for a payment (BitAddy lesson)', async () => {
+  const r = rig();
+  await r.engine.setWallet('cardano', { address: ref.a0 });
+  // the owner's address already holds money, including an amount close to a $10 ADA price (about 20 ADA)
+  r.pay(ref.a0, { lovelace: 20_010_000 }, { height: 990 });
+  r.pay(ref.a0, { lovelace: 300_000_000 }, { height: 995 });
+  await r.engine.sweep();                                  // the server has been running: it knows the tip
+  const o = r.engine.createOrder('shop', { amount: 10 });
+  const q = r.engine.quote(o.id, 'ADA').quote;
+  r.chainState.tip += 2; await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'open', 'old money must not put the order on "checking by hand"');
+  assert.equal(r.engine.toCheck().payments.length, 0);
+  assert.deepEqual(r.sent.filter((x) => x.alert && !/wallet/.test(x.alert)), [], "no alert email for old money");
+  // pasting an old transaction does not count either
+  const old = Object.keys(r.chainState.txs)[0];
+  r.chainState.txs[old][0].amounts = { lovelace: BigInt(q.units) };   // even with the exact amount
+  await r.engine.claim(o.id, old);
+  assert.equal(r.engine.publicView(o.id).status, 'open');
+  // the real payment, made after the quote, still counts
+  r.pay(q.address, { lovelace: q.units });
+  r.chainState.tip += 5; await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'paid');
+});
+
+test('wallet main address shared as a fallback: old money there is not flagged or emailed', async () => {
+  const r = rig();
+  r.pay(ref.a0, { lovelace: 20_010_000 }, { height: 990 });   // index 0 = the wallet's main address, holding old money
+  await r.engine.sweep();                                      // server running (knows the tip), wallet not set yet
+  await r.engine.setWallet('cardano', { account_key: ref.xpub });
+  // straight after setting the wallet no fresh address is checked yet, so the price falls back to the main address
+  const o = r.engine.createOrder('shop', { amount: 10 });
+  const q = r.engine.quote(o.id, 'ADA').quote;
+  assert.equal(q.address, ref.a0);
+  assert.ok(q.shared);
+  r.chainState.tip += 2; await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'open');
+  assert.equal(r.engine.toCheck().payments.length, 0);
+  assert.deepEqual(r.sent.filter((x) => x.alert && !/wallet/.test(x.alert)), []);
+  r.pay(q.address, { lovelace: q.units });
+  r.chainState.tip += 5; await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'paid');
+});

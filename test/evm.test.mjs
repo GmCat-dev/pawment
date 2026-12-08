@@ -36,8 +36,8 @@ function fakeChain() {
   const hash = () => '0x' + (++n).toString(16).padStart(64, 'e');
   return {
     st, chain, fetchImpl,
-    sendCoin(value, { mined = true } = {}) {
-      const tx = { hash: hash(), to: SHOP.toLowerCase(), value: h(value), input: '0x', blockNumber: mined ? h(st.tip) : null };
+    sendCoin(value, { mined = true, from = '0x2222222222222222222222222222222222222222' } = {}) {
+      const tx = { hash: hash(), from, to: SHOP.toLowerCase(), value: h(value), input: '0x', blockNumber: mined ? h(st.tip) : null };
       st.txs[tx.hash] = tx;
       if (mined) { st.receipts[tx.hash] = { status: '0x1', blockNumber: tx.blockNumber, logs: [] }; (st.blocks[st.tip] ||= { transactions: [] }).transactions.push(tx); st.balance += BigInt(value); }
       return tx;
@@ -48,11 +48,11 @@ function fakeChain() {
       (st.blocks[st.tip] ||= { transactions: [] }).transactions.push(tx);
       st.balance += BigInt(tx.value);
     },
-    sendUsdc(amount) {
+    sendUsdc(amount, from = '0x1111111111111111111111111111111111111111') {
       const txh = hash();
-      const lg = { address: USDC.toLowerCase(), topics: [TRANSFER, pad('0x1111111111111111111111111111111111111111'), pad(SHOP)], data: h(amount), blockNumber: h(st.tip), transactionHash: txh };
+      const lg = { address: USDC.toLowerCase(), topics: [TRANSFER, pad(from), pad(SHOP)], data: h(amount), blockNumber: h(st.tip), transactionHash: txh };
       st.logs.push(lg);
-      st.txs[txh] = { hash: txh, to: USDC.toLowerCase(), value: '0x0', input: '0xa9059cbb' + pad(SHOP).slice(2) + pad(h(amount)).slice(2), blockNumber: h(st.tip) };
+      st.txs[txh] = { hash: txh, from, to: USDC.toLowerCase(), value: '0x0', input: '0xa9059cbb' + pad(SHOP).slice(2) + pad(h(amount)).slice(2), blockNumber: h(st.tip) };
       st.receipts[txh] = { status: '0x1', blockNumber: h(st.tip), logs: [lg] };
       return txh;
     },
@@ -161,4 +161,94 @@ test('a coin payment made while the server was restarting is still found', async
   const e2 = mk(chain2);
   await e2.sweep();
   assert.equal(e2.publicView(o.id).status, 'paid');
+});
+
+// ---- agents (2026-12-06): "I will pay from this address" on a shared 0x address, so amounts don't have to be exact
+const AGENT = '0x3333333333333333333333333333333333333333';
+const THIEF = '0x4444444444444444444444444444444444444444';
+
+test('agent says which address it pays from: a round, larger amount counts (extra listed)', async () => {
+  const r = rig();
+  await r.engine.setWallet('eth', { address: SHOP });
+  await r.engine.sweep();
+  const o = r.engine.createOrder('shop', { amount: 5 });
+  const q = r.engine.quote(o.id, 'USDC', { from: AGENT }).quote;
+  assert.equal(q.from, AGENT);
+  assert.notEqual(q.units, '6000000');
+  r.st.tip += 1; r.sendUsdc(6_000_000n, AGENT); r.st.tip += 3;   // pays a round 6 USDC instead of the exact 5.00x
+  await r.engine.sweep();
+  const v = r.engine.publicView(o.id);
+  assert.equal(v.status, 'paid');
+  assert.ok(Number(v.extra) > 0.9);
+});
+
+test('agent pays less: part paid, then the rest from the same address completes it', async () => {
+  const r = rig();
+  await r.engine.setWallet('eth', { address: SHOP });
+  await r.engine.sweep();
+  const o = r.engine.createOrder('shop', { amount: 10 });
+  r.engine.quote(o.id, 'USDC', { from: AGENT });
+  r.st.tip += 1; r.sendUsdc(4_000_000n, AGENT); r.st.tip += 3;
+  await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'part_paid');
+  r.st.tip += 1; r.sendUsdc(6_100_000n, AGENT); r.st.tip += 3;
+  await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'paid');
+});
+
+test('a payment from some other address does not count for the agent order, even if claimed', async () => {
+  const r = rig();
+  await r.engine.setWallet('eth', { address: SHOP });
+  await r.engine.sweep();
+  const o = r.engine.createOrder('shop', { amount: 5 });
+  r.engine.quote(o.id, 'USDC', { from: AGENT });
+  r.st.tip += 1; const txh = r.sendUsdc(7_000_000n, THIEF); r.st.tip += 3;   // someone else's payment, round amount
+  await r.engine.claim(o.id, txh);
+  await r.engine.sweep();
+  assert.notEqual(r.engine.publicView(o.id).status, 'paid');
+});
+
+test('ETH from the agent address counts with a round amount too; the same wallet cannot hold two waiting orders', async () => {
+  const r = rig();
+  await r.engine.setWallet('eth', { address: SHOP });
+  await r.engine.sweep();
+  const o = r.engine.createOrder('shop', { amount: 10 });
+  r.engine.quote(o.id, 'ETH', { from: AGENT });
+  const o2 = r.engine.createOrder('shop', { amount: 3 });
+  assert.throws(() => r.engine.quote(o2.id, 'ETH', { from: AGENT }), /already has another order/);
+  assert.throws(() => r.engine.quote(o2.id, 'ETH', { from: '0x12' }), /valid address/);
+  r.st.tip += 1; r.sendCoin(6_000_000_000_000_000n, { from: AGENT }); r.st.tip += 3;   // 0.006 ETH = $12 at $2000
+  await r.engine.sweep();
+  assert.equal(r.engine.publicView(o.id).status, 'paid');
+});
+
+test('Base: chain id 8453, payment links and the wallet button use it', () => {
+  const base = createEvmChain('base', { tokens: () => [{ contract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' }], log: () => {} });
+  assert.equal(base.chainId, 8453);
+  assert.equal(base.name, 'Base');
+  assert.match(base.paymentUri(SHOP, { unit: tokenUnit('0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913') }, 5000000n), /^ethereum:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913@8453\/transfer\?address=/);
+  assert.equal(base.payInfo('wei').add.chainId, '0x2105');
+  assert.equal(base.explorer('0xab'), 'https://basescan.org/tx/0xab');
+  const test = createEvmChain('base', { network: 'testnet', log: () => {} });
+  assert.equal(test.chainId, 84532);
+});
+
+test('log questions shrink when servers only answer short ranges', async () => {
+  const asked = [];
+  const fetchImpl = async (url, init) => {
+    const { method, params } = JSON.parse(init.body);
+    let result = null, error = null;
+    if (method === 'eth_blockNumber') result = h(5000);
+    else if (method === 'eth_getBalance') result = '0x0';
+    else if (method === 'eth_getLogs') {
+      const span = Number(params[0].toBlock) - Number(params[0].fromBlock) + 1;
+      asked.push(span);
+      if (span > 50) error = { code: -32602, message: 'eth_getLogs is limited to 0 - 50 blocks range' }; else result = [];
+    } else if (method === 'eth_getBlockByNumber') result = { transactions: [] };
+    return { status: 200, text: async () => JSON.stringify(error ? { jsonrpc: '2.0', id: 1, error } : { jsonrpc: '2.0', id: 1, result }) };
+  };
+  const c = createEvmChain('base', { tokens: () => [{ contract: USDC }], fetchImpl, log: () => {} });
+  await c.incoming([SHOP]);
+  assert.ok(asked.some((n) => n > 50));
+  assert.ok(asked.filter((n) => n <= 50).length >= 2);
 });

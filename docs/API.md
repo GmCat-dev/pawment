@@ -90,6 +90,23 @@ PHP:
 Notices can arrive more than once; handle them idempotently (use the order `id`). If your server was down, you can
 always fall back to `GET /api/orders/<id>`.
 
+## Paying from a script or an AI agent (buyer API)
+Buyers don't need a key. The order id in the checkout link is the only secret.
+
+    GET  /api/pay/<order id>                 the bill: status, price, coins offered, the current quote
+    POST /api/pay/<order id>/quote           {"coin": "USDCbase"}  -> quote: address, amount, units, expires_at, shared
+    POST /api/pay/<order id>/quote           {"coin": "USDCbase", "from": "0x…"}   (shared addresses only: see below)
+    POST /api/pay/<order id>/claim           {"tx": "<transaction id>"}   (optional: look it up now)
+
+- `quote.shared = false`: the address belongs to this order alone. Send at least `amount`; more is fine (listed as extra).
+- `quote.shared = true` (Ethereum-family networks use one address for every order): send exactly `amount`, **or** tell
+  Pawment the address you will pay from (`from`). Any payment from that address then counts for the order, whatever the
+  amount: less makes it `part_paid` (send `quote.left` more from the same address), more completes it with the extra listed.
+  One sending address can have one waiting order at a time. Payments from other addresses never count for that order,
+  even when claimed, so nobody can claim someone else's payment.
+- Poll `GET /api/pay/<order id>` every 20 to 60 seconds until `status` is `paid`.
+- Errors are JSON `{"error": "<code>", "message": "<plain words>"}`.
+
 ## Coin ids
 `ADA`, `USDCx`, `USDM`, `USDA`, `DJED`, `iUSD`, `BTC`, `LTC`, `BCH`, `GRS`, `ETH`, `USDTeth`, `USDCeth`, `BNB`, `USDTbsc`,
-`USDCbsc`, `POL`, `USDTpol`, `USDCpol`, `TRX`, `USDTtrx`, `XMR`, plus any Cardano tokens you add in the dashboard.
+`USDCbsc`, `POL`, `USDTpol`, `USDCpol`, `ETHbase`, `USDCbase`, `TRX`, `USDTtrx`, `XMR`, plus any Cardano tokens you add in the dashboard.

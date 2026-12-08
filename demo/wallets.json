@@ -21,6 +21,9 @@
   "polygon": {
     "address": "0xA53BE792EEc9025D2E008861E4dAbD65E59fE6bd"
   },
+  "base": {
+    "address": "0x6F2B1E8ea4D3c2A7b5B0E9d8cA1f3e7A4B2C9D10"
+  },
   "trx": {
     "address": "TReZyGk1o4fDYhWCbCk3gg8RaZK2U6ojWL"
   },

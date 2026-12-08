@@ -1,4 +1,4 @@
-// Ethereum-family plug-in (Ethereum, BNB Smart Chain, Polygon): the coin itself (ETH / BNB / POL) and ERC-20 tokens
+// Ethereum-family plug-in (Ethereum, BNB Smart Chain, Polygon, Base): the coin itself (ETH / BNB / POL) and ERC-20 tokens
 // (USDT, USDC). Watch-only: the owner gives one ordinary 0x address; orders on it are told apart by exact amounts,
 // and the checkout's wallet button (MetaMask-style) sends the exact amount and hands back the transaction id.
 // Reads public JSON-RPC servers (no keys); every payment is checked again on a second server before it counts.
@@ -20,8 +20,15 @@ export const EVM = {
     rpcs: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org', 'https://1rpc.io/matic'], depth: (u) => (u <= 500 ? 20 : u <= 5000 ? 40 : 64),
     add: { chainName: 'Polygon', rpcUrls: ['https://polygon-bor-rpc.publicnode.com'], blockExplorerUrls: ['https://polygonscan.com'] },
     testnet: { name: 'Polygon Amoy', chainId: 80002, explorer: 'https://amoy.polygonscan.com/tx/', rpcs: ['https://polygon-amoy-bor-rpc.publicnode.com', 'https://polygon-amoy.drpc.org'], add: { chainName: 'Polygon Amoy', rpcUrls: ['https://polygon-amoy-bor-rpc.publicnode.com'], blockExplorerUrls: ['https://amoy.polygonscan.com'] } } },
+  // Base (Coinbase's layer 2): the coin is ETH; USDC is Circle's native USDC (developers.circle.com/stablecoins/usdc-contract-addresses).
+  // Only publicnode answers 800-block log questions for free; drpc allows 100, 1rpc 50 (log ranges shrink on their own when refused).
+  base: { name: 'Base', chainId: 8453, symbol: 'ETH', explorer: 'https://basescan.org/tx/', blockSeconds: 2,
+    rpcs: ['https://base-rpc.publicnode.com', 'https://base.drpc.org', 'https://1rpc.io/base', 'https://mainnet.base.org'], depth: (u) => (u <= 500 ? 10 : u <= 5000 ? 30 : 60),
+    add: { chainName: 'Base', rpcUrls: ['https://mainnet.base.org'], blockExplorerUrls: ['https://basescan.org'] },
+    testnet: { name: 'Base Sepolia', chainId: 84532, explorer: 'https://sepolia.basescan.org/tx/', rpcs: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org', 'https://base-sepolia.drpc.org'], add: { chainName: 'Base Sepolia', rpcUrls: ['https://sepolia.base.org'], blockExplorerUrls: ['https://sepolia.basescan.org'] } } },
 };
 const LOG_RANGE = 800;          // blocks per eth_getLogs question
+const SMALL_LOG_RANGE = 40;     // ... when every server that answered refuses big ranges
 const SCAN_PER_SWEEP = 240;     // most blocks scanned for coin transfers in one sweep (the rest next time)
 const LOOKBACK_SECONDS = 600;   // when an address is first watched (or after a restart), look this far back for token transfers
 const COIN_LOOKBACK_SECONDS = 60;   // … and this far back for coin transfers (whole blocks are read, so kept short)
@@ -56,9 +63,10 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
   const call = async (m, params) => (await rpc(m, params)).result;
   const tokenList = () => tokens().map((t) => t.contract.toLowerCase());
   const state = new Map();   // address -> {logFrom, coinFrom, balance}
+  let logRange = LOG_RANGE, logRangeSince = 0;
 
   function rowsFromReceipt(txHash, receipt, watch) {
-    const sums = new Map();
+    const sums = new Map(), senders = new Map();
     for (const lg of receipt.logs || []) {
       if (lg.topics?.[0] !== TRANSFER || lg.topics.length !== 3) continue;
       const contract = lg.address.toLowerCase();
@@ -67,20 +75,21 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
       if (watch && !watch.has(to.toLowerCase())) continue;
       const key = contract + '|' + to;
       sums.set(key, (sums.get(key) || 0n) + BigInt(lg.data));
+      if (!senders.has(key)) senders.set(key, '0x' + lg.topics[1].slice(26).toLowerCase());
     }
     const height = receipt.blockNumber ? Number(receipt.blockNumber) : null;
     return [...sums].map(([key, amount]) => {
       const [contract, to] = key.split('|');
       const unit = tokenUnit(contract);
-      return { ref: `${txHash}:${unit}:${to.toLowerCase()}`, tx: txHash, address: to, block_height: height, amounts: { [unit]: amount } };
+      return { ref: `${txHash}:${unit}:${to.toLowerCase()}`, tx: txHash, address: to, from: senders.get(key), block_height: height, amounts: { [unit]: amount } };
     });
   }
-  const coinRow = (tx) => ({ ref: `${tx.hash}:wei:${tx.to.toLowerCase()}`, tx: tx.hash, address: toChecksum(tx.to), block_height: tx.blockNumber ? Number(tx.blockNumber) : null, amounts: { wei: BigInt(tx.value) } });
+  const coinRow = (tx) => ({ ref: `${tx.hash}:wei:${tx.to.toLowerCase()}`, tx: tx.hash, address: toChecksum(tx.to), from: tx.from ? tx.from.toLowerCase() : null, block_height: tx.blockNumber ? Number(tx.blockNumber) : null, amounts: { wei: BigInt(tx.value) } });
 
   return {
-    id, name: p.name, network, nativeUnit: 'wei', second_source: p.rpcs.length > 1, chainId: p.chainId,
+    id, name: p.name, network, nativeUnit: 'wei', second_source: p.rpcs.length > 1, chainId: p.chainId, senderKnown: true,
     wallet(spec) {
-      if (spec.account_key) throw new Error('Ethereum-style wallets use one ordinary 0x address here (the same one works on Ethereum, BNB Smart Chain and Polygon).');
+      if (spec.account_key) throw new Error('Ethereum-style wallets use one ordinary 0x address here (the same one works on Ethereum, BNB Smart Chain, Polygon and Base).');
       const a = checkEvmAddress(spec.address);
       return { kind: 'single', fingerprint: 'evm:' + a.toLowerCase(), address: () => a, label: 'one 0x address (orders told apart by exact amount)' };
     },
@@ -104,8 +113,16 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
         const list = tokenList();
         if (list.length) {
           while (st.logFrom <= tip) {
-            const to = Math.min(tip, st.logFrom + LOG_RANGE - 1);
-            const logs = await call('eth_getLogs', [{ fromBlock: hex(st.logFrom), toBlock: hex(to), address: list, topics: [TRANSFER, null, '0x' + pad32(address)] }]);
+            const to = Math.min(tip, st.logFrom + logRange - 1);
+            let logs;
+            try {
+              logs = await call('eth_getLogs', [{ fromBlock: hex(st.logFrom), toBlock: hex(to), address: list, topics: [TRANSFER, null, '0x' + pad32(address)] }]);
+            } catch (e) {
+              // some free servers only answer short ranges (Base: drpc 100 blocks, 1rpc 50): ask again in smaller pieces
+              if (logRange > SMALL_LOG_RANGE && /range|limit|block/i.test(e.message)) { logRange = SMALL_LOG_RANGE; logRangeSince = Date.now(); continue; }
+              throw e;
+            }
+            if (logRange < LOG_RANGE && Date.now() - logRangeSince > 600000) logRange = LOG_RANGE;   // try big pieces again after 10 minutes
             const byTx = new Map();
             for (const lg of logs) { if (!byTx.has(lg.transactionHash)) byTx.set(lg.transactionHash, []); byTx.get(lg.transactionHash).push(lg); }
             for (const [txh, lgs] of byTx) rows.push(...rowsFromReceipt(txh, { logs: lgs, blockNumber: lgs[0].blockNumber }, new Set([address.toLowerCase()])));
@@ -142,7 +159,7 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
       else if (tx.to && tokenList().includes(tx.to.toLowerCase()) && /^0xa9059cbb/i.test(tx.input) && tx.input.length >= 138) {
         // still waiting: read the token transfer from the call itself
         const to = toChecksum('0x' + tx.input.slice(34, 74)), amount = BigInt('0x' + tx.input.slice(74, 138)), unit = tokenUnit(tx.to);
-        rows.push({ ref: `${tx.hash}:${unit}:${to.toLowerCase()}`, tx: tx.hash, address: to, block_height: null, amounts: { [unit]: amount } });
+        rows.push({ ref: `${tx.hash}:${unit}:${to.toLowerCase()}`, tx: tx.hash, address: to, from: tx.from ? tx.from.toLowerCase() : null, block_height: null, amounts: { [unit]: amount } });
       }
       return rows;
     },

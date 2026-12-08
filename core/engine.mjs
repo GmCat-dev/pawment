@@ -48,6 +48,7 @@ export class PayError extends Error {
 const RETRY = [60, 300, 1800, 7200, 21600, 43200, 86400];   // seconds between tries of a "paid" message to a site
 const OPEN = ['open', 'seen', 'part_paid'];
 const RECYCLE_AFTER = 3 * 86400;   // an unpaid fresh address goes back to the pool this long after its grace period (very late payments stay safe)
+const OLD_MARGIN = 2;               // blocks of slack when telling old money on a shared address from a new payment
 const WATCH_AFTER = 7 * 86400;     // addresses are still watched this long after the grace period, for late payments
 
 /**
@@ -63,6 +64,10 @@ const WATCH_AFTER = 7 * 86400;     // addresses are still watched this long afte
 export function createEngine({ db, settings, chains, prices, siteSecret, post = fetch, alert = async () => {}, now = clock, log = console.log }) {
   db.exec(SCHEMA);
   try { db.exec('ALTER TABLE refunds ADD COLUMN sent_amount TEXT'); } catch { /* already there */ }
+  // the chain's block height when the price was given: on a shared address, money in older blocks was already there
+  try { db.exec('ALTER TABLE quotes ADD COLUMN tip_at INTEGER'); } catch { /* already there */ }
+  // the address the buyer said they will pay from (shared-address chains): any payment from it counts for this quote, whatever the amount
+  try { db.exec('ALTER TABLE quotes ADD COLUMN payer TEXT'); } catch { /* already there */ }
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -153,7 +158,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     const left = amount > conf ? amount - conf : 0n;
     return {
       id: q.id, coin: q.coin, symbol: symbolOf(q.coin), decimals: q.decimals, chain: q.chain, chain_name: c?.name || q.chain, token: Boolean(c && q.unit !== (c.nativeUnit || 'lovelace')), address: q.address, amount: fromUnits(amount, q.decimals), units: q.amount, usd: q.usd, list_usd: q.list_usd, discount: q.discount,
-      price_usd: q.price_usd, expires_at: q.expires, grace_until: q.grace_until, shared: Boolean(q.shared),
+      price_usd: q.price_usd, expires_at: q.expires, grace_until: q.grace_until, shared: Boolean(q.shared), from: q.payer || null,
       covered: (conf + wait) * 10000n >= amount * BigInt(Math.round((100 - S().tolerance_percent) * 100)),
       received: fromUnits(conf, q.decimals), waiting: fromUnits(wait, q.decimals), left: fromUnits(left, q.decimals),
       uri: c ? c.paymentUri(q.address, { unit: q.unit }, left || amount) : q.address,
@@ -256,7 +261,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
 
 
   /** The buyer picked a coin: hold its price for quote_minutes and give the amount and address. */
-  function quote(orderId, coinId) {
+  function quote(orderId, coinId, { from } = {}) {
     const o = getOrder(orderId);
     if (!o) throw new PayError('not_found', 'This payment link does not exist.', 404);
     if (!OPEN.includes(o.status)) throw new PayError('closed', 'This order is no longer waiting for a payment.', 409);
@@ -271,9 +276,22 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       if (started.coin !== coinId) throw new PayError('started', `A payment in ${started.coin} has already arrived for this order. Please finish in ${started.coin}.`, 409);
       return publicView(o.id);
     }
+    // "I will pay from this address" (agents, scripts): on a shared address the payment is then matched by its sender, so the
+    // amount doesn't have to be exact. Only for chains that can tell who sent a payment (Ethereum family).
+    let payer = null;
+    if (from != null && String(from).trim() !== '') {
+      if (!chains[coin.chain]?.senderKnown) throw new PayError('from_not_needed', `${coin.symbol || coin.id} payments get their own address, so "from" isn't needed. Leave it out.`);
+      try { payer = chains[coin.chain].checkAddress(String(from).trim()).toLowerCase(); } catch (e) { throw new PayError('bad_from', 'The "from" address isn\'t a valid address: ' + e.message); }
+      const busy = one(`SELECT q.order_id FROM quotes q JOIN orders o ON o.id = q.order_id WHERE q.chain = ? AND q.payer = ? AND q.order_id != ? AND q.grace_until > ?
+        AND o.status IN ('open', 'seen', 'part_paid')`, coin.chain, payer, o.id, now());
+      if (busy) throw new PayError('from_busy', 'That wallet already has another order waiting for its payment. Pay that one first (or let it expire), or pay from a different address.', 409);
+    }
     const live = qs.filter((q) => q.expires > now() + 60);
     const same = live.find((q) => q.coin === coinId);
-    if (same) return publicView(o.id);   // asking again shows the same held price
+    if (same) {   // asking again shows the same held price (and can add the payer address, before anything is paid)
+      if (payer && same.shared && same.payer !== payer) run('UPDATE quotes SET payer = ? WHERE id = ?', payer, same.id);
+      return publicView(o.id);
+    }
     if (qs.length >= 12) throw new PayError('too_many', 'This order has been re-priced too many times. Please start a new one.', 429);
     const price = prices.get(coinId);
     if (!price) throw new PayError('no_price', `We can't get a reliable ${coin.symbol || coin.id} price right now. Please pick another coin or try again soon.`, 503);
@@ -288,9 +306,11 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     tx(() => {
       const { address, shared } = holdAddress(coin.chain, id, grace);
       const amount = shared ? uniqueAmount(address, coin.unit, base, coin.decimals, offStep) : base;
-      run(`INSERT INTO quotes(id, order_id, coin, chain, unit, decimals, list_usd, discount, usd, price_usd, amount, address, shared, created, expires, grace_until)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, o.id, coin.id, coin.chain, coin.unit, coin.decimals, o.usd, coin.discount, usd, price.usd,
-      amount.toString(), address, shared ? 1 : 0, now(), expires, grace);
+      // last block height this server read (a little behind the real tip at worst, which only makes the check gentler)
+      const tipAt = Number.isFinite(health[coin.chain]?.tip) ? health[coin.chain].tip : null;
+      run(`INSERT INTO quotes(id, order_id, coin, chain, unit, decimals, list_usd, discount, usd, price_usd, amount, address, shared, created, expires, grace_until, tip_at, payer)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, o.id, coin.id, coin.chain, coin.unit, coin.decimals, o.usd, coin.discount, usd, price.usd,
+      amount.toString(), address, shared ? 1 : 0, now(), expires, grace, tipAt, shared ? payer : null);
       // a buyer who switches coin before paying: the earlier fresh address stays held until its grace ends (a late payment still counts)
     });
     return publicView(o.id);
@@ -318,11 +338,18 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, base.id, base.ref, chainId, base.tx, base.address, unit, base.amount, base.block_height, base.seen_at,
       quote?.order_id || null, quote?.id || null, state, reason);
       if (scanning) { ins('baseline', null, 'already there before this address was used for orders'); continue; }
-      const candidates = (quotesByAddress.get(row.address) || []).filter((q) => q.unit === unit);
+      // a shared address (single-address wallet, or the wallet's main address as a fallback) can hold money from before
+      // the order: an output in a block older than the quote can't be its payment (BitAddy lesson: old payments announced as new)
+      const before = (c) => Boolean(c.shared) && c.tip_at != null && row.block_height != null && row.block_height < c.tip_at - OLD_MARGIN;
+      const onAddr = quotesByAddress.get(row.address) || [];
+      if (onAddr.length && onAddr.every(before)) { ins('other', null, 'already there before any order used this address'); continue; }
+      const candidates = onAddr.filter((q) => q.unit === unit && !before(q));
       let q = null, reason = null;
       const own = candidates.find((c) => !c.shared);
       if (own) q = own;
       else q = candidates.find((c) => c.amount === base.amount) || null;
+      // shared address, amount not exact: the buyer told us which address they pay from (any amount; less = part paid, more = extra)
+      if (!q && row.from) q = candidates.filter((c) => c.payer && c.payer === String(row.from).toLowerCase()).sort((a, b) => b.created - a.created)[0] || null;
       if (q) {
         if (unit !== native) tokenMatched = q;
         const late = now() > q.grace_until;
@@ -331,7 +358,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
         continue;
       }
       if (unit === native && tokenMatched) { ins('carried', tokenMatched, 'main coin sent along with the token'); continue; }
-      const any = quotesByAddress.get(row.address) || [];
+      const any = onAddr.filter((q) => !before(q));
       if (unit !== native && !s_coinByUnit(unit)) { ins('ignored', null, 'a token we do not take'); continue; }
       if (unit === native && units.length > 1 && !tokenMatched) { ins('ignored', null, 'main coin sent along with an unmatched token'); continue; }
       // money on an address that only orders use: always worth a look. On a shared single address, only amounts close to a waiting order.

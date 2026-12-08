@@ -213,6 +213,33 @@
       }
     },
     {
+      "id": "ETHbase",
+      "chain": "base",
+      "unit": "wei",
+      "decimals": 18,
+      "name": "ETH on Base",
+      "symbol": "ETH",
+      "kind": "native",
+      "price": {
+        "feeds": [
+          "coingecko:ethereum",
+          "kraken:ETHUSD"
+        ]
+      }
+    },
+    {
+      "id": "USDCbase",
+      "chain": "base",
+      "unit": "erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "decimals": 6,
+      "name": "USDC on Base",
+      "symbol": "USDC",
+      "kind": "stable",
+      "price": {
+        "fixed": 1
+      }
+    },
+    {
       "id": "TRX",
       "chain": "trx",
       "unit": "sun",

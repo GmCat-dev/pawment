@@ -21,7 +21,7 @@ console.log(JSON.stringify({
   btc: { account_key: xpub('045f1cf6') },   // vpub (BIP84 testnet)
   ltc: { account_key: xpub('045f1cf6') },
   bch: { account_key: xpub('043587cf') },   // tpub
-  eth: { address: evm() }, bsc: { address: evm() }, polygon: { address: evm() },
+  eth: { address: evm() }, bsc: { address: evm() }, polygon: { address: evm() }, base: { address: evm() },
   trx: { address: tron() },
   xmr: { address: xmr.address, view_key: xmr.view_key },
 }, null, 2));

@@ -32,7 +32,7 @@ const ROOT = new URL('.', import.meta.url).pathname;
  * @param {{data?: string, settingsPath?: string, sim?: boolean, demo?: object}} opt
  */
 // fixed pretend prices for the demo (roughly real, Nov 2026; nothing is fetched)
-const DEMO_PRICES = { ADA: 0.55, BTC: 90000, LTC: 85, BCH: 450, ETH: 3200, BNB: 600, POL: 0.4, TRX: 0.2, XMR: 160 };
+const DEMO_PRICES = { ADA: 0.55, BTC: 90000, LTC: 85, BCH: 450, ETH: 3200, ETHbase: 3200, BNB: 600, POL: 0.4, TRX: 0.2, XMR: 160 };
 
 export async function createApp(opt = {}) {
   const DATA = opt.data || process.env.PAY_DATA || join(ROOT, 'data');
@@ -116,9 +116,9 @@ export async function createApp(opt = {}) {
     if (!DEMO) console.log('SIMULATED blockchain (PAY_SIM=1): no real payments are watched');
   }
   /** pretend payment to an address (demo + PAY_SIM): returns the pretend transaction id */
-  function simPay(chainId, address, amounts) {
+  function simPay(chainId, address, amounts, from = null) {
     const t = randomBytes(32).toString('hex');
-    const row = { ref: t + '#0', tx: t, chain: chainId, address: String(address), block_height: sim.tip, amounts };
+    const row = { ref: t + '#0', tx: t, chain: chainId, address: String(address), from: from ? String(from).toLowerCase() : null, block_height: sim.tip, amounts };
     sim.utxos.push(row); sim.txs[t] = [row];
     return t;
   }
@@ -293,6 +293,16 @@ export async function createApp(opt = {}) {
         '- Always show the person the coin, the exact amount and the full address, and let them confirm before anything is sent. A crypto payment cannot be undone.',
         '- Pay the exact amount in one payment. The same GET shows when the payment was seen and when it is confirmed.',
         '- Nothing here needs an account. Never send a seed phrase or private key to this or any site.', '',
+        '## For AI agents paying on their own (with their owner\'s permission)', '',
+        '- Only pay when your owner has allowed you to spend from your wallet for this. A crypto payment cannot be undone.',
+        `- 1. Read the bill: GET ${base}/api/pay/<order id>. "coins" lists what you can pay with (id, network, price in USD, "available").`,
+        `- 2. Pick a coin: POST ${base}/api/pay/<order id>/quote with {"coin": "<id>"}. The reply's "quote" has "address", "amount" (in the coin), "units" (smallest units), "expires_at" and "shared".`,
+        '- 3a. If quote.shared is false, the address is only for this order: send at least "amount" there. A little more is fine (the extra is listed for a refund).',
+        '- 3b. If quote.shared is true (Ethereum-style networks such as Base, Ethereum, Polygon, BNB Smart Chain), either send exactly "amount", or first say which address you pay from: POST the quote again with {"coin": "<id>", "from": "0x<your address>"}. Then any amount from that address counts (less = part paid, send the rest from the same address).',
+        `- 4. Optional, faster: POST ${base}/api/pay/<order id>/claim with {"tx": "<transaction id>"} right after sending.`,
+        '- 5. Poll the GET every 20 to 60 seconds. "status": open (waiting), seen (payment found, waiting for confirmations), part_paid (send quote.left more), paid (done), check (a person will look at it), expired. Bitcoin can take 10 to 60 minutes; Base and Litecoin a few minutes.',
+        '- Pay within the quote time (quote.expires_at, about 30 minutes). A payment up to a day late still counts at the held price.',
+        '- Errors come back as JSON {"error": "<code>", "message": "<plain words>"}; the message says what to do.', '',
         '## For AI assistants helping a shop owner', '',
         `- A shop creates an order with POST ${base}/api/orders and its own site key (Authorization: Bearer ...), sending {"amount": "5.00", "currency": "USD", "item": "..."}; the reply holds checkout_url.`,
         `- Order status: GET ${base}/api/orders/<order id> with the same key. Paid and refunded orders are also announced to the shop's notify_url with a signed message.`,
@@ -355,7 +365,7 @@ export async function createApp(opt = {}) {
       const q = db.prepare('SELECT * FROM quotes WHERE order_id = ? ORDER BY created DESC, rowid DESC LIMIT 1').get(g[1]);
       if (!q) return send(res, 400, { error: 'no_quote', message: 'Pick a coin first.' });
       const want = BigInt(q.amount), pct = { exact: 100n, less: 60n, more: 130n }[body.how] ?? 100n;
-      simPay(q.chain, q.address, { [q.unit]: want * pct / 100n });
+      simPay(q.chain, q.address, { [q.unit]: want * pct / 100n }, /^0x[0-9a-fA-F]{40}$/.test(String(body.from || '')) ? body.from : null);   // from: pretend sender (agent tests)
       await engine.sweep();
       return send(res, 200, { ok: true });
     }
@@ -369,7 +379,7 @@ export async function createApp(opt = {}) {
       const body = await readBody(req);
       if (g[2] === 'quote') {
         if (limited(req, 'quote', 40, 600)) return send(res, 429, { error: 'slow_down', message: 'Too many requests. Please wait a few minutes.' });
-        return send(res, 200, engine.quote(g[1], String(body.coin || '')));
+        return send(res, 200, engine.quote(g[1], String(body.coin || ''), { from: body.from }));
       }
       if (g[2] === 'claim') {
         if (limited(req, 'claim', 20, 600)) return send(res, 429, { error: 'slow_down', message: 'Too many tries. Please wait a few minutes.' });
