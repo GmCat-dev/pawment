@@ -109,4 +109,4 @@ Buyers don't need a key. The order id in the checkout link is the only secret.
 
 ## Coin ids
 `ADA`, `USDCx`, `USDM`, `USDA`, `DJED`, `iUSD`, `BTC`, `LTC`, `BCH`, `GRS`, `ETH`, `USDTeth`, `USDCeth`, `BNB`, `USDTbsc`,
-`USDCbsc`, `POL`, `USDTpol`, `USDCpol`, `ETHbase`, `USDCbase`, `TRX`, `USDTtrx`, `XMR`, plus any Cardano tokens you add in the dashboard.
+`USDCbsc`, `POL`, `USDTpol`, `USDCpol`, `ETHbase`, `USDCbase`, `TRX`, `USDTtrx`, `DOGE`, `XRP`, plus any Cardano tokens you add in the dashboard.

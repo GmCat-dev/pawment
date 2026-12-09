@@ -130,7 +130,6 @@ html[data-theme="dark"] .hero-art .sky-pair img { filter: none; }
 .chip i.c10 { --c: #f0b90b; }
 .chip i.c11 { --c: #8247e5; }
 .chip i.c12 { --c: #0ac18e; }
-.chip i.c13 { --c: #ff6600; }
 .stars i.s1 { left: 6%; top: 18%; --d: .1s; }
 .stars i.s2 { left: 88%; top: 10%; --d: .35s; }
 .stars i.s3 { left: 80%; top: 46%; --d: .2s; }

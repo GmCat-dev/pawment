@@ -12,9 +12,8 @@ function xpub(versionHex) {
 }
 const evm = () => toChecksum('0x' + randomBytes(20).toString('hex'));
 const tron = () => b58check(Buffer.concat([Buffer.from([0x41]), randomBytes(20)]));
-// Cardano preprod + Monero stagenet: the throwaway test wallets made during development (public parts only)
+// Cardano preprod: the throwaway test wallet made during development (public part only)
 const ada = JSON.parse(readFileSync(new URL('../data/testnet-wallet.json', import.meta.url))).account_xvk;
-const xmr = JSON.parse(readFileSync(new URL('../data/stagenet-xmr-test.json', import.meta.url)));
 console.log(JSON.stringify({
   note: 'Demo only: test-network public keys from thrown-away random keys. Never send real coins here.',
   cardano: { account_key: ada },
@@ -23,5 +22,4 @@ console.log(JSON.stringify({
   bch: { account_key: xpub('043587cf') },   // tpub
   eth: { address: evm() }, bsc: { address: evm() }, polygon: { address: evm() }, base: { address: evm() },
   trx: { address: tron() },
-  xmr: { address: xmr.address, view_key: xmr.view_key },
 }, null, 2));

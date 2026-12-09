@@ -94,7 +94,6 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     return { chain, kind: w.kind, label: w.label, first_addresses: w.kind === 'account' ? [0, 1, 2].map((i) => w.address(i)) : [w.address(0)] };
   }
   const cleanSpec = (spec) => (spec?.account_key ? { account_key: String(spec.account_key).trim() }
-    : spec?.view_key ? { address: String(spec.address || '').trim(), view_key: String(spec.view_key).trim() }   // Monero: primary address + private view key
     : { address: String(spec?.address || '').trim() });
   /** Change the receiving wallet. New orders use it at once; orders already waiting keep their address and are still watched. */
   async function setWallet(chain, spec, { by = 'admin', quiet = false } = {}) {

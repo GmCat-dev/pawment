@@ -130,15 +130,12 @@
     polygon: ['Polygon (POL, USDT, USDC)', 'one ordinary <b>0x address</b>; the same one as for Ethereum works', '0x…'],
     base: ['Base (ETH, USDC)', 'one ordinary <b>0x address</b>; the same one as for Ethereum works', '0x…'],
     trx: ['TRON (TRX, USDT)', 'one ordinary <b>TRON address</b> (starts with T; TronLink, Trust Wallet…)', 'T…'],
-    xmr: ['Monero (XMR)', 'your wallet\'s <b>primary address</b> (starts with 4) and its <b>private VIEW key</b> (64 characters), on two lines. The view key only lets this server see incoming payments; never paste the spend key or the seed', 'primary address (4…)\nprivate view key (64 letters and numbers)'],
     grs: ['Groestlcoin (GRS)', 'the wallet\'s <b>extended public key</b>: <code>zpub</code>, <code>ypub</code> or <code>xpub</code> from Electrum-GRS', 'zpub… / ypub… / xpub… or grs1…'],
     doge: ['Dogecoin (DOGE)', 'the wallet\'s <b>extended public key</b>: <code>dgub</code> (Trust Wallet, Dogecoin Core) or <code>xpub</code>, for a fresh D… address per order', 'dgub… / xpub… or D…'],
     xrp: ['XRP (XRP Ledger)', 'one ordinary classic <b>XRP address</b> (starts with r; Trust Wallet, Xaman…). Each order gets its own destination tag. Use an address no other shop uses, and keep at least 1 XRP on it (the XRP Ledger\'s reserve)', 'r…'],
     bch: ['Bitcoin Cash (BCH)', 'the wallet\'s <b>extended public key</b> (<code>xpub</code>, e.g. from Electron Cash)', 'xpub… or bitcoincash:q…'],
   };
   function specFrom(raw) {
-    var parts = raw.split(/\s+/), key = parts.find(function (x) { return /^[0-9a-fA-F]{64}$/.test(x); }), adr = parts.find(function (x) { return /^[48][0-9A-Za-z]{90,110}$/.test(x); });
-    if (key && adr) return { address: adr, view_key: key };
     return /^(xpub|ypub|zpub|Ltub|Mtub|tpub|upub|vpub|dgub|acct_xvk)/.test(raw) ? { account_key: raw } : { address: raw };
   }
   /* ---------- "Make me a new wallet" (Ethereum family). The words live only in this variable and on screen; the server gets the address. */

@@ -298,21 +298,6 @@
       }
     },
     {
-      "id": "XMR",
-      "chain": "xmr",
-      "unit": "piconero",
-      "decimals": 12,
-      "name": "Monero",
-      "symbol": "XMR",
-      "kind": "native",
-      "price": {
-        "feeds": [
-          "coingecko:monero",
-          "kraken:XMRUSD"
-        ]
-      }
-    },
-    {
       "id": "USDCx",
       "chain": "cardano",
       "unit": "1f3aec8bfe7ea4fe14c5f121e2a92e301afe414147860d557cac7e345553444378",

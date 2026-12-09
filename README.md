@@ -12,10 +12,10 @@ and runs no blockchain node.
 
 ## What it accepts
 - **Cardano:** ADA and any Cardano token (USDCx, USDM, USDA, DJED, iUSD built in; add others from the dashboard)
-- **Bitcoin family:** BTC, LTC, BCH, GRS (Groestlcoin)
-- **Ethereum, BNB Smart Chain, Polygon:** ETH, BNB, POL, plus USDT and USDC on each
+- **Bitcoin family:** BTC, LTC, BCH, DOGE, GRS (Groestlcoin)
+- **Ethereum, Base, BNB Smart Chain, Polygon:** ETH, BNB, POL, plus USDT and USDC (Base: ETH and USDC)
 - **TRON:** TRX, USDT
-- **Monero:** XMR
+- **XRP Ledger:** XRP (one address, a destination tag per order)
 
 ## How it works
 1. Your site creates an order with one API call (amount in US dollars) and sends the buyer to the checkout link.
@@ -23,8 +23,8 @@ and runs no blockchain node.
 3. Pawment sees the payment, waits for enough confirmations, double-checks it with a second blockchain service, and
    tells your site (`order.paid`, signed with your webhook secret).
 
-Where possible each order gets a **fresh address** made from your wallet's public key (Bitcoin family, Cardano,
-Monero). Chains that use one address per wallet (Ethereum family, TRON) tell orders apart by a tiny unique amount
+Where possible each order gets a **fresh address** made from your wallet's public key (Bitcoin family, Cardano).
+XRP uses one address with a destination tag per order. Chains that use one address per wallet (Ethereum family, TRON) tell orders apart by a tiny unique amount
 (at most about a cent).
 
 Small differences are forgiven (1.5% by default). An underpaid order stays open for the rest; an overpaid one
@@ -63,7 +63,7 @@ For a real server (Nginx, HTTPS, systemd), follow **[docs/INSTALL.md](docs/INSTA
 
 ## Layout
 - `core/`: engine (orders, quotes, address pool, matching, refunds, notices), settings, prices, small crypto helpers
-- `chains/`: one plug-in per blockchain family (Cardano, Bitcoin family over Electrum, EVM, TRON, Monero)
+- `chains/`: one plug-in per blockchain family (Cardano, Bitcoin family over Electrum, EVM, TRON, XRP Ledger)
 - `public/`: the buyer checkout and receipt page (`/o/<order id>`) and the owner dashboard (`/admin/`)
 - `app.mjs`: one complete instance; `server.mjs` runs it; `demo/` runs many small sandboxes for the live demo
 - `cli.mjs`: set-up helper (secrets go to files in `data/`, readable only by you, never printed)

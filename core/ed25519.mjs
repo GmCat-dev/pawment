@@ -1,4 +1,4 @@
-// Ed25519 curve maths (extended coordinates, BigInt), shared by the Cardano and Monero plug-ins. Public-key maths only.
+// Ed25519 curve maths (extended coordinates, BigInt), used by the Cardano plug-in. Public-key maths only.
 export const P = 2n ** 255n - 19n;
 export const L = 2n ** 252n + 27742317777372353535851937790883648493n;   // group order
 export const mod = (a, m = P) => ((a % m) + m) % m;

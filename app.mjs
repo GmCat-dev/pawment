@@ -22,7 +22,6 @@ import { createUtxoChain } from './chains/utxo.mjs';
 import { createEvmChain, EVM } from './chains/evm.mjs';
 import { createTronChain } from './chains/tron.mjs';
 import { createXrpChain } from './chains/xrp.mjs';
-import { createMoneroChain } from './chains/monero.mjs';
 import { sha256, safeEqual, ID_RE, hmac as hmacHex } from './core/util.mjs';
 
 const ROOT = new URL('.', import.meta.url).pathname;
@@ -33,7 +32,7 @@ const ROOT = new URL('.', import.meta.url).pathname;
  * @param {{data?: string, settingsPath?: string, sim?: boolean, demo?: object}} opt
  */
 // fixed pretend prices for the demo (roughly real, Nov 2026; nothing is fetched)
-const DEMO_PRICES = { ADA: 0.55, BTC: 90000, LTC: 85, BCH: 450, ETH: 3200, ETHbase: 3200, BNB: 600, POL: 0.4, TRX: 0.2, XMR: 160 };
+const DEMO_PRICES = { ADA: 0.55, BTC: 90000, LTC: 85, BCH: 450, ETH: 3200, ETHbase: 3200, BNB: 600, POL: 0.4, TRX: 0.2 };
 
 export async function createApp(opt = {}) {
   const DATA = opt.data || process.env.PAY_DATA || join(ROOT, 'data');
@@ -95,7 +94,6 @@ export async function createApp(opt = {}) {
   for (const id of new Set(settings.coins.map((c) => c.chain))) {
     if (id === 'cardano') chains.cardano = createCardano({ network: settings.network, fetchJson, source: cardanoSource });
     else if (UTXO[id]) chains[id] = createUtxoChain(UTXO[id], { network: settings.network });
-    else if (id === 'xmr') chains.xmr = createMoneroChain({ network: settings.network });
     else if (id === 'trx') chains.trx = createTronChain({ network: settings.network, tokens: () => settings.coins.filter((c) => c.chain === 'trx' && c.unit.startsWith('trc20:')).map((c) => ({ contract: c.unit.slice(6) })) });
     else if (id === 'xrp') chains.xrp = createXrpChain({ network: settings.network });
     else if (EVM[id]) chains[id] = createEvmChain(id, { network: settings.network, tokens: () => settings.coins.filter((c) => c.chain === id && c.unit.startsWith('erc20:')).map((c) => ({ contract: c.unit.slice(6) })) });
