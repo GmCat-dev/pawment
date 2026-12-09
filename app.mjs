@@ -225,6 +225,8 @@ export async function createApp(opt = {}) {
   // small per-IP limits for the public buyer endpoints
   const hits = new Map();
   function limited(req, bucket, max, windowSec) {
+    // another GmCat service on this machine (e.g. Drop, which limits its own visitors) calls in directly, without Nginx's X-Real-IP: no shared limit
+    if (!req.headers['x-real-ip'] && /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket.remoteAddress || ''))) return false;
     const ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
     const key = bucket + '|' + ip, t = Date.now();
     const h = (hits.get(key) || []).filter((x) => t - x < windowSec * 1000);
@@ -295,7 +297,9 @@ export async function createApp(opt = {}) {
         '- Nothing here needs an account. Never send a seed phrase or private key to this or any site.', '',
         '## For AI agents paying on their own (with their owner\'s permission)', '',
         '- Only pay when your owner has allowed you to spend from your wallet for this. A crypto payment cannot be undone.',
-        `- 1. Read the bill: GET ${base}/api/pay/<order id>. "coins" lists what you can pay with (id, network, price in USD, "available").`,
+        `- Which coins: GET ${base}/api/coins lists every coin accepted here (id, network, discount_percent). Pick one your owner actually holds. If a coin has a discount, tell your owner before paying: they may prefer to pay with it.`,
+        `- If your owner holds none of them: POST ${base}/api/coin-request with {"coin": "SOL", "network": "Solana"}. We count these to choose which coins to add next; tell your owner it isn't possible yet.`,
+        `- 1. Read the bill: GET ${base}/api/pay/<order id>. "coins" lists what you can pay with (id, network, price in USD after any discount, "discount", "available").`,
         `- 2. Pick a coin: POST ${base}/api/pay/<order id>/quote with {"coin": "<id>"}. The reply's "quote" has "address", "amount" (in the coin), "units" (smallest units), "expires_at" and "shared".`,
         '- 3a. If quote.shared is false, the address is only for this order: send at least "amount" there. A little more is fine (the extra is listed for a refund).',
         '- 3b. If quote.shared is true (Ethereum-style networks such as Base, Ethereum, Polygon, BNB Smart Chain), either send exactly "amount", or first say which address you pay from: POST the quote again with {"coin": "<id>", "from": "0x<your address>"}. Then any amount from that address counts (less = part paid, send the rest from the same address).',
@@ -368,6 +372,25 @@ export async function createApp(opt = {}) {
       simPay(q.chain, q.address, { [q.unit]: want * pct / 100n }, /^0x[0-9a-fA-F]{40}$/.test(String(body.from || '')) ? body.from : null);   // from: pretend sender (agent tests)
       await engine.sweep();
       return send(res, 200, { ok: true });
+    }
+    // what can be paid with, up front (agents pick a coin their owner holds; discounts shown), and "we'd like to pay with X"
+    if (p === '/api/coins' && req.method === 'GET') {
+      if (limited(req, 'coins', 120, 600)) return send(res, 429, { error: 'slow_down', message: 'Too many requests. Please wait a minute.' });
+      const site = String(url.searchParams.get('site') || '').slice(0, 32);
+      const coins = engine.publicCoins(settings.sites?.[site] ? site : '');
+      return send(res, 200, { coins, discounts: coins.filter((c) => c.discount_percent > 0).map((c) => ({ coin: c.id, network: c.network, percent: c.discount_percent })),
+        coin_request: { url: '/api/coin-request', how: 'POST {"coin": "SOL", "network": "Solana"} if the coin you (or your owner) hold is not listed. We count these to choose what to add next.' } },
+        'application/json; charset=utf-8', { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=60' });
+    }
+    if (p === '/api/coin-request' && req.method === 'POST') {
+      if (limited(req, 'coinreq', 10, 3600)) return send(res, 429, { error: 'slow_down', message: 'Thanks, we already have your requests for now.' });
+      const body = await readBody(req);
+      const coin = String(body.coin || '').trim();
+      if (!coin) return send(res, 400, { error: 'coin', message: 'Say which coin, e.g. {"coin": "SOL", "network": "Solana"}.' });
+      const taken = engine.publicCoins().find((c) => c.id.toLowerCase() === coin.toLowerCase() || c.symbol.toLowerCase() === coin.toLowerCase());
+      if (taken) return send(res, 200, { ok: true, accepted: true, message: `${taken.name} (${taken.id}) is already accepted on ${taken.network}. Use coin "${taken.id}".` });
+      engine.noteCoinRequest({ coin, network: body.network, site: body.site, via: 'request' });
+      return send(res, 200, { ok: true, accepted: false, message: 'Thanks: noted. We count requests like this to decide which coins to add next. For now, pick one of the coins listed at /api/coins.' });
     }
     if ((g = m(/^\/api\/pay\/([a-z0-9_]+)(?:\/(quote|claim|refund))?$/))) {
       if (!ID_RE.test(g[1])) return send(res, 404, { error: 'not_found', message: 'This payment link does not exist.' });

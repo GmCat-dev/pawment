@@ -106,6 +106,13 @@
       }).join('') + '</table></div>' : '<div class="card muted">No orders yet.</div>');
   }
 
+  /* coins people (mostly AI agents) asked to pay with that aren't taken: counts only, to choose what to add next */
+  function askedView(rows) {
+    return '<div class="card"><h2>Coins people asked for</h2><p class="muted small">Coins a buyer or an AI agent tried to pay with, or asked us to add, that aren\'t taken here. Last 90 days, counts only (no one is identified).</p>' +
+      (rows.length ? '<table><tr><th>Coin</th><th>Asks</th><th>Network</th><th>From</th><th>Last</th></tr>' + rows.map(function (r) {
+        return '<tr><td><b>' + esc(r.coin) + '</b></td><td>' + esc(r.asks) + '</td><td>' + esc(r.networks || '') + '</td><td>' + esc(r.sites || '') + '</td><td>' + esc(r.last) + '</td></tr>';
+      }).join('') + '</table>' : '<p class="muted">None yet.</p>') + '</div>';
+  }
   function coinsView(s) {
     return '<div class="card scroll"><h2>Coins and discounts</h2><p class="muted small">Buyers see the coins in this order (the featured coin always first). Use ↑ ↓ to move them, then Save. Discounts can have start and end dates. Changes apply to new checkouts straight away.</p>' +
       '<table><tr><th>Order</th><th>On</th><th>Coin</th><th>Featured</th><th>Discount %</th><th>Badge</th><th>From</th><th>Until</th><th>Min order $</th><th></th></tr>' + s.coins.map(function (c) {
@@ -260,7 +267,7 @@
     if (!(d.settings.brand || {}).theme && /^#[0-9a-f]{6}$/i.test((d.settings.brand || {}).accent || '')) document.documentElement.style.setProperty('--accent', d.settings.brand.accent);
     app.innerHTML = tiles(d) + '<div class="tabs">' + tabs.map(function (t) { return '<button class="' + (view === t[0] ? 'on' : '') + '" data-view="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
       '<button data-test="1">Try a $1 checkout ↗</button></div>' +
-      ({ action: actionView, orders: function () { return ordersView(orders); }, coins: function () { return coinsView(d.settings); }, wallet: walletView, sites: function () { return sitesView(sites); }, ledger: ledgerView, settings: function () { return settingsView(d.settings); } }[view])(d);
+      ({ action: actionView, orders: function () { return ordersView(orders); }, coins: function () { return coinsView(d.settings) + askedView(d.coin_requests || []); }, wallet: walletView, sites: function () { return sitesView(sites); }, ledger: ledgerView, settings: function () { return settingsView(d.settings); } }[view])(d);
   }
   function load() {
     return Promise.all([api('GET', 'overview'), view === 'orders' ? api('GET', 'orders?filter=' + filter) : [], view === 'sites' ? api('GET', 'sites') : {}])

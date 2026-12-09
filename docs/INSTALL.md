@@ -106,6 +106,9 @@ Then:
         }
     }
 
+Keep the `X-Real-IP` line: Pawment uses it to limit how often one visitor can call the checkout. Requests that come
+from the same machine without it (your own shop's server calling Pawment directly) are not limited.
+
 Then check and reload again:
 
     sudo nginx -t && sudo systemctl reload nginx

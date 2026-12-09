@@ -480,3 +480,19 @@ test('wallet main address shared as a fallback: old money there is not flagged o
   r.chainState.tip += 5; await r.engine.sweep();
   assert.equal(r.engine.publicView(o.id).status, 'paid');
 });
+
+test('coins up front for agents (with discounts), and asked-for coins we do not take are counted', async () => {
+  const { engine } = await setup();
+  const coins = engine.publicCoins('shop');
+  assert.deepEqual(coins.map((c) => [c.id, c.discount_percent]), [['GMGM', 25], ['ADA', 0], ['USDCx', 0]]);
+  assert.equal(coins[0].network, 'Cardano');
+  const order = engine.createOrder('shop', { amount: 10, item: 'x', ref: 'r1' });
+  assert.throws(() => engine.quote(order.id, 'SOL'), /don't take that coin yet/);
+  assert.throws(() => engine.quote(order.id, 'sol'), /don't take/);
+  assert.equal(engine.noteCoinRequest({ coin: ' xmr<script> ', network: 'Monero', site: 'drop', via: 'request' }), true);
+  assert.equal(engine.noteCoinRequest({ coin: '' }), false);
+  const rows = engine.coinRequests(90);
+  assert.deepEqual(rows.map((r) => [r.coin, r.asks]), [['SOL', 2], ['XMRSCRIPT', 1]]);
+  assert.equal(rows[1].networks, 'Monero'); assert.equal(rows[0].sites, 'shop');
+  assert.ok(engine.overview().coin_requests.length === 2);
+});

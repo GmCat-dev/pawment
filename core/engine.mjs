@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY, order_id TEXT NOT NUL
   body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, last_error TEXT);
 CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chain_state(chain TEXT PRIMARY KEY, state TEXT NOT NULL, saved INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS coin_requests(day TEXT NOT NULL, coin TEXT NOT NULL, network TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', via TEXT NOT NULL DEFAULT '', n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, coin, network, site, via));
 `;
 
 export class PayError extends Error {
@@ -300,7 +301,11 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     if (!OPEN.includes(o.status)) throw new PayError('closed', 'This order is no longer waiting for a payment.', 409);
     const s = S();
     const coin = coinsFor(s, { site: o.site, usd: o.usd, discounts: Boolean(o.discounts), only: o.only_coins ? JSON.parse(o.only_coins) : null, at: now() }).find((c) => c.id === coinId);
-    if (!coin) throw new PayError('bad_coin', 'That coin can not be used for this order.');
+    if (!coin) {
+      const taken = s.coins.some((c) => c.enabled && c.id.toLowerCase() === String(coinId).toLowerCase());
+      if (!taken && coinId) noteCoinRequest({ coin: coinId, site: o.site, via: 'quote' });
+      throw new PayError('bad_coin', taken ? 'That coin can not be used for this order.' : 'We don\'t take that coin yet (we\'ve noted that it was asked for). Pick one from "coins".');
+    }
     const t = totals(o);
     const qs = quotesOf(o.id);
     // something already arrived: the buyer must finish in the same coin (shown as "send the rest")
@@ -780,6 +785,25 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
         amount: '-' + fromUnits(r.sent_amount || r.amount, r.decimals), usd: r.price_usd ? -round2(Number(fromUnits(r.sent_amount || r.amount, r.decimals)) * r.price_usd) : '', tx: r.tx, test: r.test ? 'yes' : '' }));
     return [...rows, ...refunds].sort((a, b) => a.date.localeCompare(b.date));
   }
+  /** The coins that can be paid with right now (a wallet is set and there is a price), with any discount, for agents and shops to read up front. */
+  function publicCoins(site = '') {
+    return coinsFor(S(), { site, usd: Number.MAX_SAFE_INTEGER, discounts: true, at: now() }).map((c) => ({ ...coinView(c), min_usd: c.min_usd || 0 })).filter((c) => c.available)
+      .map((c) => ({ id: c.id, name: c.name, symbol: c.symbol, network: c.chain_name, kind: c.kind, discount_percent: c.discount || 0, min_order_usd: c.min_usd }));
+  }
+  /** Someone (an agent, a buyer, a shop) asked for a coin we don't take: count it per day, so we know what to add next. Counts only, no who. */
+  function noteCoinRequest({ coin, network = '', site = '', via = '' }) {
+    const clean = (v, n) => String(v || '').normalize('NFKC').replace(/[^A-Za-z0-9 ._()-]/g, '').trim().slice(0, n);
+    const c = clean(coin, 24).toUpperCase();
+    if (!c) return false;
+    run(`INSERT INTO coin_requests(day, coin, network, site, via, n) VALUES(?, ?, ?, ?, ?, 1)
+      ON CONFLICT(day, coin, network, site, via) DO UPDATE SET n = n + 1`, new Date(now() * 1000).toISOString().slice(0, 10), c, clean(network, 32), clean(site, 32), clean(via, 16));
+    return true;
+  }
+  function coinRequests(days = 90) {
+    const from = new Date((now() - days * 86400) * 1000).toISOString().slice(0, 10);
+    return all(`SELECT coin, GROUP_CONCAT(DISTINCT NULLIF(network, '')) AS networks, GROUP_CONCAT(DISTINCT NULLIF(site, '')) AS sites, SUM(n) AS asks, MAX(day) AS last
+      FROM coin_requests WHERE day >= ? GROUP BY coin ORDER BY asks DESC, last DESC LIMIT 50`, from);
+  }
   function overview() {
     const since = now() - 30 * 86400;
     const wallets = Object.fromEntries(Object.keys(chains).map((c) => {
@@ -796,6 +820,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       to_check: toCheck(), wallets, chains: Object.fromEntries(Object.entries(chains).map(([id, c]) => [id, { name: c.name, network: c.network, second_source: c.second_source, ...(health[id] || {}) }])),
       notices_failing: all('SELECT order_id, event, attempts, last_error FROM notices WHERE done = 0 AND attempts > 0 ORDER BY id DESC LIMIT 20'),
       recent_log: all('SELECT at, kind, detail FROM log ORDER BY id DESC LIMIT 30'),
+      coin_requests: coinRequests(90),
     };
   }
 
@@ -817,5 +842,5 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
   }
 
   return { prune, walletTarget, setEvmFamily, setNewWallet, createOrder, publicView, siteView, quote, claim, requestRefund, sweep, evaluate, previewWallet, setWallet, activeWallet,
-    adminOrders, adminOrder, adminAction, toCheck, ledger, overview, health, db };
+    adminOrders, adminOrder, adminAction, toCheck, ledger, overview, health, db, publicCoins, noteCoinRequest, coinRequests };
 }
