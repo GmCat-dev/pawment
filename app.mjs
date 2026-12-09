@@ -123,7 +123,7 @@ export async function createApp(opt = {}) {
     return t;
   }
   const walletPay = createWalletPay({ network: settings.network, fetchJson, post: koiosPost, source: cardanoSource });
-  const prices = createPrices({ settings: () => settings, chains, fetchJson, now: () => Math.floor(Date.now() / 1000) });
+  const prices = createPrices({ settings: () => settings, chains, fetchJson, now: () => Math.floor(Date.now() / 1000), file: DEMO ? null : join(DATA, 'prices.json') });
 
   async function sendAlert(subject, text, keyOverride = '') {
     if (DEMO) return;

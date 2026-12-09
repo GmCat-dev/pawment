@@ -5,6 +5,8 @@
 //   {pool: "minswap"}                       a token's price in the chain's main coin, read from on-chain pools by the chain plug-in
 //                                           (the plug-in checks two pools agree), times the main coin's dollar price
 
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+
 const FEED_URL = {
   coingecko: (id) => `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(id)}&vs_currencies=usd`,
   kraken: (pair) => `https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(pair)}`,
@@ -16,9 +18,26 @@ const FEED_READ = {
 export const MAX_AGE = 1800;
 const AGREE = 1.05;
 
-export function createPrices({ settings, chains, fetchJson, log = console.log, now }) {
+export function createPrices({ settings, chains, fetchJson, log = console.log, now, file = null }) {
   const cache = new Map();   // coin id -> {usd, at, sources}
   const errors = new Map();
+  // Prices survive a restart (file = data/prices.json): each keeps the time it was really read, so the 30-minute rule
+  // is unchanged. Without this, coins priced from pools (like $GMGM) vanished from the checkout for up to a minute after
+  // every restart while the first refresh ran.
+  if (file) {
+    try {
+      const saved = JSON.parse(readFileSync(file, 'utf8'));
+      for (const [id, p] of Object.entries(saved || {})) {
+        if (p && Number(p.usd) > 0 && Number.isFinite(p.at) && p.at <= now() && now() - p.at <= MAX_AGE) cache.set(id, { usd: Number(p.usd), at: p.at, sources: p.sources || {}, restored: true });
+      }
+      if (cache.size) log(`price: ${cache.size} saved prices still fresh, used until the first refresh`);
+    } catch { /* no saved prices yet */ }
+  }
+  function save() {
+    if (!file) return;
+    try { writeFileSync(file + '.tmp', JSON.stringify(Object.fromEntries(cache)), { mode: 0o640 }); renameSync(file + '.tmp', file); }
+    catch (e) { log('price: could not save prices: ' + e.message); }
+  }
 
   let batch = null;   // one CoinGecko question per refresh for every coin (its free limit is per server, shared with other apps)
   async function feedPrice(feeds) {
@@ -108,6 +127,7 @@ export function createPrices({ settings, chains, fetchJson, log = console.log, n
         log(`price: ${c.id}: ${e.message}`);
       }
     }
+    save();
   }
 
   /** Current price, or null if missing or older than 30 minutes. */
