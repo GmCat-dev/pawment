@@ -207,6 +207,7 @@
     if (view.can_refund) {
       h += '<details><summary>' + (view.extra ? 'Ask for the extra back' : 'Ask for a refund') + '</summary>' +
         '<p class="muted small">You can ask until ' + esc(when(view.refund_until)) + '. The seller looks at each request (refunds for what you bought follow the seller\'s own rules) and sends refunds by hand; the network fee for sending it back comes out of the refund. Give a ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address you own: we never send it back to the address you paid from automatically, because exchanges share those.</p>' +
+        '<p class="note note-warn">Copy your address from your wallet\'s <b>Receive</b> screen. <b>Never copy it from your transaction history:</b> scammers put fake look-alike addresses there that match the start and the end.</p>' +
         '<form class="stack" data-form="refund"><label class="label" for="raddr">Your ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address for the refund</label><input id="raddr" name="address" class="mono" autocomplete="off" spellcheck="false" placeholder="' + ({ cardano: 'addr1…', btc: 'bc1… / 1… / 3…', ltc: 'ltc1… / L… / M…', bch: 'bitcoincash:q…', grs: 'grs1… / F… / 3…', eth: '0x…', bsc: '0x…', polygon: '0x…', base: '0x…', trx: 'T…', xmr: '4… / 8…' }[(view.quote || {}).chain] || '') + '">' +
         '<label class="label" for="rnote">Why (optional)</label><textarea id="rnote" name="note" maxlength="500"></textarea>' +
         '<button type="submit" class="btn-soft">Ask for a refund</button><p class="err" id="refund-msg"></p></form></details>';
@@ -287,7 +288,7 @@
       var out = document.getElementById('refund-msg'); out.textContent = '';
       var addr = f.address.value.trim();
       if (addr.length < 20) { out.textContent = 'That address looks too short.'; return; }
-      ask({ title: 'Ask for a refund?', text: 'The refund goes to the address ending …' + addr.slice(-8) + '. Please check that ending against your wallet. A refund sent to a wrong address can\'t be taken back.', ok: 'Ask for refund', cancel: 'Go back' })
+      ask({ title: 'Ask for a refund?', text: 'The refund goes to ' + addr.slice(0, 8) + '…' + addr.slice(-8) + '. Please check the start and the ending against your wallet\'s Receive screen. A refund sent to a wrong address can\'t be taken back.', ok: 'Ask for refund', cancel: 'Go back' })
         .then(function (yes) {
           if (!yes) return;
           busy = true;
