@@ -489,10 +489,11 @@ export async function createApp(opt = {}) {
         }
         if (a === 'wallet/set-new' || a === 'wallet/set-evm-family') {   // "Make me a new wallet": only public parts ever reach the server
           if (!passwordOk(body.password)) return send(res, 403, { error: 'password', message: 'The password is not right.' });
-          const evm = String(body.evm || body.address || '').trim(), btc = String(body.btc || '').trim(), ltc = String(body.ltc || '').trim();
+          const evm = String(body.evm || body.address || '').trim(), btc = String(body.btc || '').trim(), ltc = String(body.ltc || '').trim(), cardano = String(body.cardano || '').trim().toLowerCase();
           if (evm && !/^0x[0-9a-fA-F]{40}$/.test(evm)) return send(res, 400, { error: 'bad_wallet', message: 'That is not a 0x address.' });
           if ([btc, ltc].some((k) => k && !/^[zv]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/.test(k))) return send(res, 400, { error: 'bad_wallet', message: 'Only public account keys (zpub / vpub) are accepted.' });
-          return send(res, 200, await engine.setNewWallet({ evm, btc, ltc }, { by: 'admin page (new wallet)' }));
+          if (cardano && !/^[0-9a-f]{128}$/.test(cardano)) return send(res, 400, { error: 'bad_wallet', message: 'The Cardano part must be an account public key.' });
+          return send(res, 200, await engine.setNewWallet({ evm, btc, ltc, cardano }, { by: 'admin page (new wallet)' }));
         }
         if (a === 'settings') {
           try {

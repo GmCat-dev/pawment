@@ -139,14 +139,14 @@
   /* ---------- "Make me a new wallet" (Ethereum family). The words live only in this variable and on screen; the server gets the address. */
   var EVM = ['eth', 'base', 'bsc', 'polygon'], maker = null;
   function wipeMaker() { if (maker && maker.words) maker.words.fill(''); maker = null; }
-  function canMake(d) { return window.PayWalletMaker && window.crypto && crypto.subtle && EVM.concat(['btc', 'ltc']).some(function (c) { return c in d.wallets; }); }
+  function canMake(d) { return window.PayWalletMaker && window.crypto && crypto.subtle && EVM.concat(['btc', 'ltc', 'cardano']).some(function (c) { return c in d.wallets; }); }
   function pathsCard(d) {
     if (!canMake(d)) return '';
     if (EVM.some(function (c) { return d.wallets[c]; }) || Object.keys(d.wallets).some(function (c) { return d.wallets[c]; }))
-      return '<div class="card"><h2>Starting fresh?</h2><p class="muted small">You can also make a brand-new wallet right here (Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin), then open it in Trust Wallet.</p><button data-mk="start">Make me a new wallet</button></div>';
+      return '<div class="card"><h2>Starting fresh?</h2><p class="muted small">You can also make a brand-new wallet right here (Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin, Cardano), then open it in Trust Wallet.</p><button data-mk="start">Make me a new wallet</button></div>';
     return '<h1>Where should payments go?</h1><p class="muted">Money always goes straight to a wallet you own. This server only watches for it arriving and can never move it.</p>' +
       '<div class="paths"><button class="path" data-mk="own"><span class="tag">Most people</span><h2>I already have a wallet</h2><p>Paste view-only details from the wallet app you already use (Trust Wallet, MetaMask, Eternl, Sparrow…).</p><p class="muted small">Nothing secret is ever asked for. Takes 2 to 5 minutes per coin.</p></button>' +
-      '<button class="path" data-mk="start"><span class="tag">Starting fresh</span><h2>Make me a new wallet</h2><p>12 recovery words are made right here in your browser. You write them down, then open them in Trust Wallet to see your money.</p><p class="muted small">For Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin and Litecoin. The words never leave this device. Takes about 10 minutes.</p></button></div>' +
+      '<button class="path" data-mk="start"><span class="tag">Starting fresh</span><h2>Make me a new wallet</h2><p>12 recovery words are made right here in your browser. You write them down, then open them in Trust Wallet to see your money.</p><p class="muted small">For Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin and Cardano. The words never leave this device. Takes about 10 minutes.</p></button></div>' +
       '<p class="muted small">Not sure? If you already have a crypto wallet app, pick the first one.</p>';
   }
   var MK_STEPS = ['Get ready', 'Your words', 'Check', 'Open in Trust Wallet', 'Use it'];
@@ -169,20 +169,21 @@
       '<p class="note bad" id="mkerr" hidden></p><div class="row"><button class="primary" data-mk="check">Check</button><button data-mk="again">Show the words again</button></div></div>';
     if (m.step === 4) return st + '<div class="card"><h1>Open it in Trust Wallet</h1>' +
       '<ol><li>Open Trust Wallet and tap <b>Settings → Wallets → +</b>.</li><li>Choose <b>I already have a wallet</b>, then <b>Secret phrase</b>.</li><li>Type your 12 words from the paper, and name it something like <b>"Payments"</b>.</li>' +
-      '<li>For each coin below, tap it, then <b>Receive</b>. (If Bitcoin or Litecoin isn\'t in the list, add it with the <b>+</b> / search first.)</li></ol><p>Trust Wallet must show <b>exactly</b> these addresses:</p>' +
+      '<li>For each coin below, tap it, then <b>Receive</b>. (If Bitcoin, Litecoin or Cardano isn\'t in the list, add it with the <b>+</b> / search first.)</li></ol><p>Trust Wallet must show <b>exactly</b> these addresses:</p>' +
       '<table class="addr">' + mkRows(d, m).map(function (r) { return '<tr><td>' + r[0] + '</td><td class="bigaddr">' + bigAddr(r[1]) + '</td></tr>'; }).join('') + '</table>' +
       '<p class="muted small">Compare the start and the end of each, then glance over the middle.</p>' +
       '<div class="row"><button class="primary" data-mk="match">Trust Wallet shows the same</button><button data-mk="nomatch">It\'s different</button></div>' +
       '<p class="note bad" id="mknm" hidden>Stop here: nothing has been saved. Check the 12 words were typed in order. If it\'s still different, go back and use "I already have a wallet" instead.</p></div>';
     return '';
   }
-  function mkChains(d) { return EVM.concat(['btc', 'ltc']).filter(function (c) { return c in d.wallets; }); }
+  function mkChains(d) { return EVM.concat(['btc', 'ltc', 'cardano']).filter(function (c) { return c in d.wallets; }); }
   function bigAddr(a) { return '<code>' + esc(a.slice(0, 8)) + '</code><code class="mid">' + esc(a.slice(8, -6)) + '</code><code>' + esc(a.slice(-6)) + '</code>'; }
   function mkRows(d, m) {
     var rows = [], evm = EVM.filter(function (c) { return c in d.wallets; });
     if (evm.length) rows.push(['<b>Ethereum, Base, BNB, Polygon</b><br><span class="muted small">same address on all four</span>', m.address]);
     if ('btc' in d.wallets) rows.push(['<b>Bitcoin</b>', m.btc.first]);
     if ('ltc' in d.wallets) rows.push(['<b>Litecoin</b>', m.ltc.first]);
+    if ('cardano' in d.wallets && m.adaFirst) rows.push(['<b>Cardano</b>', m.adaFirst]);
     return rows;
   }
   function walletView(d) {
@@ -274,7 +275,12 @@
     if (k === 'start') { wipeMaker(); maker = { step: 1 }; return redraw(); }
     if (k === 'ready') return PayWalletMaker.newWallet({ testnet: last.network === 'testnet' }).then(function (w) {
       var pick = [], n = w.words.length; while (pick.length < 3) { var i = crypto.getRandomValues(new Uint32Array(1))[0] % n; if (pick.indexOf(i) < 0) pick.push(i); }
-      maker = { step: 2, words: w.words, address: w.address, btc: w.btc, ltc: w.ltc, checks: pick.sort(function (a, b) { return a - b; }), shown: false }; redraw();
+      maker = { step: 2, words: w.words, address: w.address, btc: w.btc, ltc: w.ltc, cardano: w.cardano, checks: pick.sort(function (a, b) { return a - b; }), shown: false };
+      if (!('cardano' in last.wallets)) return redraw();
+      return Promise.all([PayWalletMaker.cardanoFirst(w.words, last.network === 'testnet'), api('POST', 'wallet/preview', { chain: 'cardano', spec: { account_key: w.cardano } })]).then(function (r) {
+        if (r[0] !== r[1].first_addresses[0]) { wipeMaker(); redraw(); throw new Error('The browser and the server worked out different Cardano addresses, so nothing was made. Please tell support.'); }   // two separate calculations must agree
+        maker.adaFirst = r[0]; redraw();
+      });
     }).catch(function (e) { toast('Could not make a wallet in this browser: ' + e.message); });
     if (!maker) return;
     if (k === 'show') { maker.shown = true; return redraw(); }
@@ -292,6 +298,7 @@
         if (EVM.some(function (c) { return have.indexOf(c) >= 0; })) body.evm = maker.address;
         if (have.indexOf('btc') >= 0) body.btc = maker.btc.account_key;
         if (have.indexOf('ltc') >= 0) body.ltc = maker.ltc.account_key;
+        if (have.indexOf('cardano') >= 0) body.cardano = maker.cardano;
         return api('POST', 'wallet/set-new', body).then(function (r) {
           wipeMaker();
           return load().then(function () { return ask({ title: 'Done', text: 'Payments on ' + (r.changed.length ? r.changed.join(', ') : 'those networks') + ' now go to your new wallet. You\'ll see them arrive in Trust Wallet. Keep your paper somewhere safe, with important documents.', ok: 'OK', cancel: false }); });

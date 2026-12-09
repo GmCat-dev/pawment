@@ -96,3 +96,27 @@ test('server: new wallet sets Ethereum family + Bitcoin + Litecoin with one aler
   assert.equal(engine.activeWallet('btc').impl.address(0), 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
   assert.equal(engine.activeWallet('ltc').impl.address(0), 'ltc1qjmxnz78nmc8nq77wuxh25n2es7rzm5c2rkk4wh');
 });
+
+test('Cardano: Trust Wallet\'s own test phrases give Trust Wallet\'s addresses (Icarus, m/1852\'/1815\'/0\')', async () => {
+  const { parseAccountKey, baseAddress } = await import('../chains/cardano-keys.mjs');
+  const vectors = [   // from Trust Wallet's wallet-core tests/chains/Cardano/AddressTests.cpp
+    ['civil void tool perfect avocado sweet immense fluid arrow aerobic boil flash', 'addr1q94zzrtl32tjp8j96auatnhxd2y35fnk6wuxqvqm9364vp9spdkjdsmyfhvfagjzh4uzp9zs6p5djw89jac2g0ujs2eqsuy7pu'],
+    ['cost dash dress stove morning robust group affair stomach vacant route volume yellow salute laugh', 'addr1qxxe304qg9py8hyyqu8evfj4wln7dnms943wsugpdzzsxnkvvjljtzuwxvx0pnwelkcruy95ujkq3aw6rl0vvg32x35qc92xkq'],
+    ['youth away raise north opinion slice dash bus soldier dizzy bitter increase saddle live champion', 'addr1q83nm9ntq3eaz8dya49txxtle6nn8geq4gmyylrzhzs7v0qjdwm6zuahwwds6c7mj8t6a09rup6m2cnh6zvzddnafp2slmcu95'],
+  ];
+  for (const [m, want] of vectors) { const acct = await W.cardanoAccount(words(m)); assert.match(acct, /^[0-9a-f]{128}$/); assert.equal(baseAddress(parseAccountKey(acct), 0), want); }
+  const { createCardano } = await import('../chains/cardano.mjs');
+  const ada = createCardano({ network: 'mainnet', fetchJson: async () => { throw new Error('offline'); } });
+  assert.equal(ada.wallet({ account_key: await W.cardanoAccount(words(vectors[0][0])) }).address(0), vectors[0][1]);
+  const nw = await W.newWallet(); assert.match(nw.cardano, /^[0-9a-f]{128}$/);
+});
+
+test('Cardano: first address made in the browser = Trust Wallet\'s = Pay server\'s (main and test network)', async () => {
+  assert.equal(await W.cardanoFirst(words('civil void tool perfect avocado sweet immense fluid arrow aerobic boil flash')), 'addr1q94zzrtl32tjp8j96auatnhxd2y35fnk6wuxqvqm9364vp9spdkjdsmyfhvfagjzh4uzp9zs6p5djw89jac2g0ujs2eqsuy7pu');
+  const { createCardano } = await import('../chains/cardano.mjs');
+  for (const network of ['mainnet', 'preprod']) {
+    const ada = createCardano({ network, fetchJson: async () => { throw new Error('offline'); } });
+    for (let i = 0; i < 3; i++) { const w = (await W.newWallet()).words;
+      assert.equal(await W.cardanoFirst(w, network !== 'mainnet'), ada.wallet({ account_key: await W.cardanoAccount(w) }).address(0)); }
+  }
+});
