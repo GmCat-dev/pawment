@@ -423,7 +423,7 @@ export async function createApp(opt = {}) {
       sessions.delete(sha256(cookieToken(req)));
       return send(res, 200, { ok: true }, undefined, { 'set-cookie': 'pawment_admin=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0' });
     }
-    if (p === '/admin/api/me' && req.method === 'GET') return send(res, 200, { signed_in: isAdmin(req), name: settings.name, has_password: Boolean(secrets().admin_password) });
+    if (p === '/admin/api/me' && req.method === 'GET') return send(res, 200, { signed_in: isAdmin(req), name: settings.name, has_password: Boolean(secrets().admin_password), ...(DEMO ? { demo: true } : {}) });
     if (p.startsWith('/admin/api/')) {
       if (!isAdmin(req)) return send(res, 401, { error: 'unauthorized', message: 'Please sign in again.' });
       const a = p.slice('/admin/api/'.length);

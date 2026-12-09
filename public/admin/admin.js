@@ -43,10 +43,13 @@
   function coinOf(unit) { return (last.settings.coins.find(function (c) { return c.unit === unit; }) || { id: unit === 'lovelace' ? 'ADA' : 'token', symbol: unit === 'lovelace' ? 'ADA' : 'token', decimals: unit === 'lovelace' ? 6 : 0 }); }
 
   /* ---------- sign in ---------- */
+  var isDemo = false;   // the live demo: any password works, so the sign-in screen says so and fills one in
   function showLogin(msg) {
     clearInterval(timer); $('#signout').hidden = true;
     app.innerHTML = '<form class="card login" id="login"><h1>Sign in</h1><p class="muted">Payments dashboard</p>' + (msg ? '<p class="note bad">' + esc(msg) + '</p>' : '') +
-      '<label class="muted" for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button class="primary" type="submit">Sign in</button></form>';
+      (isDemo ? '<p class="note">Live demo: the password is <strong>demo</strong> (any password works here, nothing is real).</p>' : '') +
+      '<label class="muted" for="pw">Password</label><input id="pw" type="' + (isDemo ? 'text' : 'password') + '" autocomplete="' + (isDemo ? 'off' : 'current-password') + '" required><button class="primary" type="submit">Sign in</button></form>';
+    if (isDemo) $('#pw').value = 'demo';
     $('#pw').focus();
   }
   app.addEventListener('submit', function (e) {
@@ -252,6 +255,7 @@
   function render(d, orders, sites) {
     var tabs = [['action', 'Needs you'], ['orders', 'Orders'], ['coins', 'Coins & discounts'], ['wallet', 'Wallet'], ['sites', 'Sites'], ['ledger', 'Ledger'], ['settings', 'Settings']];
     $('#brand').innerHTML = esc(d.settings.name) + '<span class="dash"> · dashboard</span>';
+    if (d.demo) isDemo = true;
     if (d.demo && !document.getElementById('demo-bar')) { var bar = document.createElement('div'); bar.id = 'demo-bar'; bar.className = 'demo-bar'; bar.innerHTML = '<strong>Live demo</strong> with pretend money on test networks. This sandbox is only yours and clears after an hour of no use. Any password works. <a href="/">About Pawment</a>'; document.body.insertBefore(bar, document.body.firstChild); }
     var lg = (d.settings.brand || {}).logo, li = $('#logo');
     if (lg && li.hidden) { li.src = /^https?:/.test(lg) ? lg : (d.settings.public_url.replace(/\/$/, '') + '/' + lg.replace(/^\//, '')); li.hidden = false; }
@@ -452,5 +456,5 @@
     }).catch(fail);
   }
 
-  api('GET', 'me').then(function (m) { if (m.signed_in) start(); else showLogin(); }).catch(function () { showLogin(); });
+  api('GET', 'me').then(function (m) { isDemo = Boolean(m.demo); if (m.signed_in) start(); else showLogin(); }).catch(function () { showLogin(); });
 })();
