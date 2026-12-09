@@ -14,15 +14,22 @@ const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 const h = (n) => '0x' + BigInt(n).toString(16);
 const pad = (a) => '0x' + a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
 
-function fakeChain() {
-  const st = { tip: 1000, balance: 0n, blocks: {}, txs: {}, receipts: {}, logs: [], disagree: false };
+function fakeChain({ id = 'eth', spb } = {}) {
+  const st = { tip: 1000, credits: [], blocks: {}, txs: {}, receipts: {}, logs: [], disagree: false, spb: spb ?? 12, noHistory: false, calls: {} };
+  // balance at a block = every coin credit mined at or before it (servers can answer for past blocks unless noHistory)
+  const balanceAt = (n) => st.credits.filter(([b]) => b <= n).reduce((t, [, v]) => t + v, 0n);
   const fetchImpl = async (url, init) => {
     const { method, params } = JSON.parse(init.body);
+    st.calls[method] = (st.calls[method] || 0) + 1;
     const second = !url.includes('publicnode');
     let result = null;
     if (method === 'eth_blockNumber') result = h(st.tip);
-    else if (method === 'eth_getBalance') result = h(st.balance);
-    else if (method === 'eth_getBlockByNumber') result = st.blocks[Number(params[0])] || { transactions: [] };
+    else if (method === 'eth_getBalance') {
+      const n = params[1] === 'latest' ? st.tip : Number(params[1]);
+      if (st.noHistory && n < st.tip - 5) return { status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'missing trie node' } }) };
+      result = h(balanceAt(Math.min(n, st.tip)));
+    }
+    else if (method === 'eth_getBlockByNumber') result = { timestamp: h(Math.round(Number(params[0]) * st.spb)), transactions: [], ...(st.blocks[Number(params[0])] || {}) };
     else if (method === 'eth_getTransactionByHash') result = st.txs[params[0]] || null;
     else if (method === 'eth_getTransactionReceipt') { result = st.receipts[params[0]] || null; if (result && second && st.disagree) result = { ...result, status: '0x0' }; }
     else if (method === 'eth_getLogs') {
@@ -31,7 +38,7 @@ function fakeChain() {
     }
     return { status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result }) };
   };
-  const chain = createEvmChain('eth', { tokens: () => [{ contract: USDC }], fetchImpl, log: () => {} });
+  const chain = createEvmChain(id, { tokens: () => [{ contract: USDC }], fetchImpl, log: () => {} });
   let n = 0;
   const hash = () => '0x' + (++n).toString(16).padStart(64, 'e');
   return {
@@ -39,14 +46,14 @@ function fakeChain() {
     sendCoin(value, { mined = true, from = '0x2222222222222222222222222222222222222222' } = {}) {
       const tx = { hash: hash(), from, to: SHOP.toLowerCase(), value: h(value), input: '0x', blockNumber: mined ? h(st.tip) : null };
       st.txs[tx.hash] = tx;
-      if (mined) { st.receipts[tx.hash] = { status: '0x1', blockNumber: tx.blockNumber, logs: [] }; (st.blocks[st.tip] ||= { transactions: [] }).transactions.push(tx); st.balance += BigInt(value); }
+      if (mined) { st.receipts[tx.hash] = { status: '0x1', blockNumber: tx.blockNumber, logs: [] }; (st.blocks[st.tip] ||= { transactions: [] }).transactions.push(tx); st.credits.push([st.tip, BigInt(value)]); }
       return tx;
     },
     mine(tx) {
       tx.blockNumber = h(st.tip);
       st.receipts[tx.hash] = { status: '0x1', blockNumber: tx.blockNumber, logs: [] };
       (st.blocks[st.tip] ||= { transactions: [] }).transactions.push(tx);
-      st.balance += BigInt(tx.value);
+      st.credits.push([st.tip, BigInt(tx.value)]);
     },
     sendUsdc(amount, from = '0x1111111111111111111111111111111111111111') {
       const txh = hash();
@@ -251,4 +258,87 @@ test('log questions shrink when servers only answer short ranges', async () => {
   await c.incoming([SHOP]);
   assert.ok(asked.some((n) => n > 50));
   assert.ok(asked.filter((n) => n <= 50).length >= 2);
+});
+
+// ---- fast chains (Base makes a block every 0.2 s; it used to be 2 s). Found in a real test, 2026-12-09.
+function baseRig() {
+  const f = fakeChain({ id: 'base', spb: 0.2 });
+  f.st.tip = 50_000_000;
+  let clock = 1_800_000_000;
+  const s = validate({ coins: [{ id: 'ETHbase', chain: 'base', unit: 'wei', decimals: 18, kind: 'native', price: { feeds: [] } }], sites: { shop: {} } });
+  const mk = (chain) => createEngine({ db: f.db ||= new DatabaseSync(':memory:'), settings: () => s, chains: { base: chain }, prices: { get: () => ({ usd: 3000, at: clock }) }, siteSecret: () => null, alert: async () => {}, now: () => clock, log: () => {} });
+  return { f, mk, tick: (sec) => { clock += sec; } };
+}
+
+test('Base: block time is measured (0.2 s), so the safety wait is about 20 seconds, not 2', async () => {
+  const { f } = baseRig();
+  await f.chain.incoming([SHOP]);
+  assert.ok(Math.abs(f.chain.secondsPerBlock - 0.2) < 0.001);
+  assert.equal(f.chain.depthNeeded(10), 100);        // 20 s of 0.2 s blocks
+  assert.equal(f.chain.depthNeeded(1000), 300);      // 60 s
+  assert.ok(Math.abs(f.chain.minutesPerBlock - 0.2 / 60) < 1e-9);
+});
+
+test('Base: a plain ETH payment is found even when thousands of blocks pass before the next look (the real-test miss)', async () => {
+  const { f, mk, tick } = baseRig();
+  const e = mk(f.chain);
+  await e.setWallet('base', { address: SHOP });
+  const o = e.createOrder('shop', { amount: 2 });
+  await e.sweep();                                   // watching starts, balance noted
+  const q = e.quote(o.id, 'ETHbase').quote;
+  await e.sweep();                                   // the loop looks right after the price is given
+  f.st.tip += 637; f.sendCoin(q.units); f.st.tip += 3000;   // like the real payment: then 10 minutes of Base blocks
+  f.st.calls = {};
+  await e.sweep();
+  assert.equal(e.publicView(o.id).payments.length, 1, 'payment found');
+  assert.ok((f.st.calls.eth_getBlockByNumber || 0) <= 3, 'only the block with the payment is read, not thousands: ' + f.st.calls.eth_getBlockByNumber);
+  assert.ok((f.st.calls.eth_getBalance || 0) <= 40, 'a few dozen balance questions at most: ' + f.st.calls.eth_getBalance);
+  f.st.tip += 200; tick(60); await e.sweep();
+  assert.equal(e.publicView(o.id).status, 'paid');
+});
+
+test('Base: two plain ETH payments in different blocks between looks are both found', async () => {
+  const { f, mk } = baseRig();
+  const e = mk(f.chain);
+  await e.setWallet('base', { address: SHOP });
+  const o1 = e.createOrder('shop', { amount: 2 }), o2 = e.createOrder('shop', { amount: 3 });
+  await e.sweep();
+  const q1 = e.quote(o1.id, 'ETHbase').quote, q2 = e.quote(o2.id, 'ETHbase').quote;
+  await e.sweep();
+  f.st.tip += 50; f.sendCoin(q1.units); f.st.tip += 900; f.sendCoin(q2.units); f.st.tip += 400;
+  await e.sweep();
+  f.st.tip += 200; await e.sweep();
+  assert.equal(e.publicView(o1.id).status, 'paid');
+  assert.equal(e.publicView(o2.id).status, 'paid');
+});
+
+test('Base: a payment made while the server was down for a while is found after the restart', async () => {
+  const { f, mk } = baseRig();
+  const e1 = mk(f.chain);
+  await e1.setWallet('base', { address: SHOP });
+  const o = e1.createOrder('shop', { amount: 2 });
+  await e1.sweep();
+  const q = e1.quote(o.id, 'ETHbase').quote;
+  await e1.sweep();                                   // reading position saved
+  const chain2 = createEvmChain('base', { tokens: () => [{ contract: USDC }], fetchImpl: f.fetchImpl, log: () => {} });
+  f.st.tip += 5000; f.sendCoin(q.units); f.st.tip += 9000;   // ~45 minutes down
+  const e2 = mk(chain2);
+  await e2.sweep();
+  f.st.tip += 200; await e2.sweep();
+  assert.equal(e2.publicView(o.id).status, 'paid');
+});
+
+test('Base: a server that can not answer balances at past blocks falls back to reading the blocks', async () => {
+  const { f, mk } = baseRig();
+  const e = mk(f.chain);
+  await e.setWallet('base', { address: SHOP });
+  const o = e.createOrder('shop', { amount: 2 });
+  await e.sweep();
+  const q = e.quote(o.id, 'ETHbase').quote;
+  await e.sweep();
+  f.st.noHistory = true;
+  f.st.tip += 100; f.sendCoin(q.units); f.st.tip += 300;
+  for (let i = 0; i < 4; i++) { await e.sweep(); f.st.tip += 10; }
+  f.st.tip += 200; await e.sweep();
+  assert.equal(e.publicView(o.id).status, 'paid');
 });

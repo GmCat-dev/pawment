@@ -3,7 +3,10 @@
 // and the checkout's wallet button (MetaMask-style) sends the exact amount and hands back the transaction id.
 // Reads public JSON-RPC servers (no keys); every payment is checked again on a second server before it counts.
 //   tokens: Transfer events to our address (eth_getLogs), every sweep
-//   coin:   the address balance is checked every sweep; only when it changes are the new blocks scanned for transfers
+//   coin:   the address balance is checked every sweep; when it changes, the block(s) where it changed are found by asking
+//           the balance at earlier blocks (halving the range each time), and only those blocks are read. Whole-block
+//           scanning is the fallback when a server can't answer balances at past blocks.
+//   Block times are measured from the chain itself (Base went from 2 s to 0.2 s blocks); blockSeconds is only the start value.
 import { toChecksum, checkEvmAddress } from '../core/keccak.mjs';
 
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -12,26 +15,29 @@ export const EVM = {
     rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://1rpc.io/eth'], depth: (u) => (u <= 500 ? 3 : u <= 5000 ? 12 : 32),
     add: { chainName: 'Ethereum', rpcUrls: ['https://ethereum-rpc.publicnode.com'], blockExplorerUrls: ['https://etherscan.io'] },
     testnet: { name: 'Ethereum Sepolia', chainId: 11155111, explorer: 'https://sepolia.etherscan.io/tx/', rpcs: ['https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.drpc.org'], add: { chainName: 'Sepolia', rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com'], blockExplorerUrls: ['https://sepolia.etherscan.io'] } } },
-  bsc: { name: 'BNB Smart Chain', chainId: 56, symbol: 'BNB', explorer: 'https://bscscan.com/tx/', blockSeconds: 0.5,
+  bsc: { name: 'BNB Smart Chain', chainId: 56, symbol: 'BNB', explorer: 'https://bscscan.com/tx/', blockSeconds: 0.45,
     rpcs: ['https://bsc-rpc.publicnode.com', 'https://1rpc.io/bnb', 'https://bsc-dataseed.bnbchain.org'], depth: (u) => (u <= 500 ? 15 : u <= 5000 ? 30 : 60),
     add: { chainName: 'BNB Smart Chain', rpcUrls: ['https://bsc-dataseed.bnbchain.org'], blockExplorerUrls: ['https://bscscan.com'] },
     testnet: { name: 'BNB Smart Chain testnet', chainId: 97, explorer: 'https://testnet.bscscan.com/tx/', rpcs: ['https://bsc-testnet-rpc.publicnode.com', 'https://bsc-testnet.drpc.org'], add: { chainName: 'BNB Smart Chain Testnet', rpcUrls: ['https://bsc-testnet-rpc.publicnode.com'], blockExplorerUrls: ['https://testnet.bscscan.com'] } } },
-  polygon: { name: 'Polygon', chainId: 137, symbol: 'POL', explorer: 'https://polygonscan.com/tx/', blockSeconds: 2,
+  polygon: { name: 'Polygon', chainId: 137, symbol: 'POL', explorer: 'https://polygonscan.com/tx/', blockSeconds: 1.5,
     rpcs: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org', 'https://1rpc.io/matic'], depth: (u) => (u <= 500 ? 20 : u <= 5000 ? 40 : 64),
     add: { chainName: 'Polygon', rpcUrls: ['https://polygon-bor-rpc.publicnode.com'], blockExplorerUrls: ['https://polygonscan.com'] },
     testnet: { name: 'Polygon Amoy', chainId: 80002, explorer: 'https://amoy.polygonscan.com/tx/', rpcs: ['https://polygon-amoy-bor-rpc.publicnode.com', 'https://polygon-amoy.drpc.org'], add: { chainName: 'Polygon Amoy', rpcUrls: ['https://polygon-amoy-bor-rpc.publicnode.com'], blockExplorerUrls: ['https://amoy.polygonscan.com'] } } },
   // Base (Coinbase's layer 2): the coin is ETH; USDC is Circle's native USDC (developers.circle.com/stablecoins/usdc-contract-addresses).
   // Only publicnode answers 800-block log questions for free; drpc allows 100, 1rpc 50 (log ranges shrink on their own when refused).
-  base: { name: 'Base', chainId: 8453, symbol: 'ETH', explorer: 'https://basescan.org/tx/', blockSeconds: 2,
-    rpcs: ['https://base-rpc.publicnode.com', 'https://base.drpc.org', 'https://1rpc.io/base', 'https://mainnet.base.org'], depth: (u) => (u <= 500 ? 10 : u <= 5000 ? 30 : 60),
+  // Base blocks are 0.2 s (measured 2026-12-09; they were 2 s), so its safety wait is set in seconds, not blocks.
+  base: { name: 'Base', chainId: 8453, symbol: 'ETH', explorer: 'https://basescan.org/tx/', blockSeconds: 0.2,
+    rpcs: ['https://base-rpc.publicnode.com', 'https://base.drpc.org', 'https://1rpc.io/base', 'https://mainnet.base.org'], depthSeconds: (u) => (u <= 500 ? 20 : u <= 5000 ? 60 : 120),
     add: { chainName: 'Base', rpcUrls: ['https://mainnet.base.org'], blockExplorerUrls: ['https://basescan.org'] },
     testnet: { name: 'Base Sepolia', chainId: 84532, explorer: 'https://sepolia.basescan.org/tx/', rpcs: ['https://base-sepolia-rpc.publicnode.com', 'https://sepolia.base.org', 'https://base-sepolia.drpc.org'], add: { chainName: 'Base Sepolia', rpcUrls: ['https://sepolia.base.org'], blockExplorerUrls: ['https://sepolia.basescan.org'] } } },
 };
 const LOG_RANGE = 800;          // blocks per eth_getLogs question
 const SMALL_LOG_RANGE = 40;     // ... when every server that answered refuses big ranges
-const SCAN_PER_SWEEP = 240;     // most blocks scanned for coin transfers in one sweep (the rest next time)
+const SCAN_PER_SWEEP = 240;     // most blocks scanned for coin transfers in one sweep, in the fallback (the rest next time)
+const BISECT_CALLS = 300;       // most "balance at block N" questions per address per sweep while looking for where it changed
+const MEASURE_EVERY = 6 * 3600 * 1000;   // re-measure the chain's block time this often
 const LOOKBACK_SECONDS = 600;   // when an address is first watched (or after a restart), look this far back for token transfers
-const COIN_LOOKBACK_SECONDS = 60;   // … and this far back for coin transfers (whole blocks are read, so kept short)
+const COIN_LOOKBACK_SECONDS = 600;  // … and for coin transfers (the balance is asked at past blocks, so this is cheap)
 
 const hex = (n) => '0x' + BigInt(n).toString(16);
 const pad32 = (h) => h.toLowerCase().replace(/^0x/, '').padStart(64, '0');
@@ -62,8 +68,34 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
   }
   const call = async (m, params) => (await rpc(m, params)).result;
   const tokenList = () => tokens().map((t) => t.contract.toLowerCase());
-  const state = new Map();   // address -> {logFrom, coinFrom, balance}
+  const state = new Map();   // address -> {logFrom, coinFrom, balance, balBlock}
   let logRange = LOG_RANGE, logRangeSince = 0;
+  // seconds per block: measured from block timestamps (start value from the table above)
+  let spb = p.blockSeconds, spbAt = 0;
+  async function measure(tip) {
+    if (Date.now() - spbAt < MEASURE_EVERY || tip < 1001) return;
+    spbAt = Date.now();
+    try {
+      const [a, b] = await Promise.all([call('eth_getBlockByNumber', [hex(tip), false]), call('eth_getBlockByNumber', [hex(tip - 1000), false])]);
+      const s = (Number(a?.timestamp) - Number(b?.timestamp)) / 1000;
+      if (Number.isFinite(s) && s >= 0.05 && s <= 120) {
+        if (Math.abs(s - spb) / spb > 0.2) log(`${p.name}: a block every ${s.toFixed(2)} s now (was ${spb} s)`);
+        spb = s;
+      }
+    } catch { /* keep the last value */ }
+  }
+  const blocksFor = (seconds) => Math.max(1, Math.ceil(seconds / spb));
+  const balAt = async (address, n) => BigInt(await call('eth_getBalance', [address, hex(n)]));
+  /** blocks in (a, b] where the balance changed, by halving; a change and an equal opposite change in one half go unseen (rare: "I already paid" covers it) */
+  async function changeBlocks(address, a, ba, b, bb, out, budget) {
+    if (ba === bb) return;
+    if (b - a <= 1) { out.push(b); return; }
+    if (budget.left-- <= 0) throw new Error('too many balance changes to look through');
+    const m = Math.floor((a + b) / 2);
+    const bm = await balAt(address, m);
+    await changeBlocks(address, a, ba, m, bm, out, budget);
+    await changeBlocks(address, m, bm, b, bb, out, budget);
+  }
 
   function rowsFromReceipt(txHash, receipt, watch) {
     const sums = new Map(), senders = new Map();
@@ -97,18 +129,18 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
     async tip() { return Number(await call('eth_blockNumber', [])); },
     async incoming(addresses) {
       const tip = Number(await call('eth_blockNumber', []));
+      await measure(tip);
       const rows = [];
       for (const address of [...new Set(addresses.map((a) => toChecksum(a)))]) {
         let st = state.get(address);
-        const back = Math.ceil(LOOKBACK_SECONDS / p.blockSeconds);
-        if (st?.catchUp) {   // first sweep after a restart: if the balance moved meanwhile, re-read the missed blocks (up to ~30 min)
+        if (st?.catchUp) {   // first sweep after a restart: look back over the downtime (tokens and coin: up to a day)
           st.catchUp = false;
-          const cap = Math.ceil(1800 / p.blockSeconds);
-          if (st.coinFrom > tip) st.coinFrom = tip + 1;
-          st.resumeFrom = Math.max(st.coinFrom, tip - cap);
-          st.logFrom = Math.max(st.logFrom, tip - Math.ceil(86400 / p.blockSeconds));   // tokens: up to a day back
+          const day = tip - blocksFor(86400);
+          st.logFrom = Math.max(st.logFrom, day);
+          if (st.balBlock == null || st.balBlock < day || st.balBlock > tip || st.balance === null) { st.balance = null; st.balBlock = null; }
+          if (st.fallback) st.coinFrom = Math.max(st.coinFrom, day);
         }
-        if (!st) { st = { logFrom: Math.max(0, tip - back), coinFrom: Math.max(0, tip - Math.ceil(COIN_LOOKBACK_SECONDS / p.blockSeconds)), balance: null }; state.set(address, st); }
+        if (!st) { st = { logFrom: Math.max(0, tip - blocksFor(LOOKBACK_SECONDS)), coinFrom: tip + 1, balance: null, balBlock: null, fallback: false }; state.set(address, st); }
         // tokens
         const list = tokenList();
         if (list.length) {
@@ -129,20 +161,35 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
             st.logFrom = to + 1;
           }
         }
-        // the coin itself: only when the balance moved
-        const bal = BigInt(await call('eth_getBalance', [address, 'latest']));
-        if (st.balance !== null && bal !== st.balance && st.coinFrom > tip) st.coinFrom = st.resumeFrom !== undefined ? st.resumeFrom : Math.max(0, tip - Math.ceil(60 / p.blockSeconds));   // re-scan the missed blocks
-        delete st.resumeFrom;
-        if (st.balance === null) st.balance = bal;
-        if (st.coinFrom <= tip) {
+        // the coin itself: the balance at this block; if it moved since the last look, find the block(s) where
+        const bal = await balAt(address, tip);
+        if (st.balance === null) {   // first look (or after a long downtime): what arrived in the last minute counts too
+          st.balBlock = Math.max(0, tip - blocksFor(COIN_LOOKBACK_SECONDS));
+          try { st.balance = await balAt(address, st.balBlock); } catch { st.balance = bal; st.balBlock = tip; }
+        }
+        if (!st.fallback && bal !== st.balance) {
+          const found = [];
+          try {
+            await changeBlocks(address, st.balBlock, st.balance, tip, bal, found, { left: BISECT_CALLS });
+            for (const n of found) {
+              const b = await call('eth_getBlockByNumber', [hex(n), true]);
+              for (const tx of b?.transactions || []) if (tx.to && tx.to.toLowerCase() === address.toLowerCase() && BigInt(tx.value) > 0n) rows.push(coinRow({ ...tx, blockNumber: tx.blockNumber || hex(n) }));
+            }
+          } catch (e) {
+            log(`${p.name}: can't pin down a balance change (${e.message}); reading the blocks instead`);
+            st.fallback = true; st.coinFrom = st.balBlock + 1;
+          }
+        }
+        if (st.fallback) {   // read whole blocks, a slice per sweep, until caught up
           const end = Math.min(tip, st.coinFrom + SCAN_PER_SWEEP - 1);
           for (let n = st.coinFrom; n <= end; n++) {
             const b = await call('eth_getBlockByNumber', [hex(n), true]);
             for (const tx of b?.transactions || []) if (tx.to && tx.to.toLowerCase() === address.toLowerCase() && BigInt(tx.value) > 0n) rows.push(coinRow(tx));
           }
           st.coinFrom = end + 1;
-          if (st.coinFrom > tip) st.balance = bal;
+          if (st.coinFrom > tip) st.fallback = false;
         }
+        if (!st.fallback) { st.balance = bal; st.balBlock = tip; st.coinFrom = tip + 1; }   // next time only the new blocks are asked about
       }
       return rows;
     },
@@ -178,13 +225,17 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
       const got = rowsFromReceipt(txHash, receipt, new Set([address.toLowerCase()])).filter((r) => r.amounts[unit] !== undefined);
       return got.length === 1 && got[0].amounts[unit] === BigInt(amount);
     },
-    exportState: () => Object.fromEntries([...state].map(([a, st]) => [a, { logFrom: st.logFrom, coinFrom: st.coinFrom, balance: st.balance === null ? null : String(st.balance) }])),
-    /** after a restart: carry on from where reading stopped (coin-transfer catch-up capped at about 30 minutes of blocks) */
+    exportState: () => Object.fromEntries([...state].map(([a, st]) => [a, { logFrom: st.logFrom, coinFrom: st.coinFrom, balance: st.balance === null ? null : String(st.balance), balBlock: st.balBlock ?? null, fallback: Boolean(st.fallback) }])),
+    /** after a restart: carry on from where reading stopped (catch-up over the downtime capped at about a day) */
     importState(saved) {
-      for (const [a, st] of Object.entries(saved || {})) state.set(a, { logFrom: Number(st.logFrom), coinFrom: Number(st.coinFrom), balance: st.balance === null ? null : BigInt(st.balance), catchUp: true });
+      for (const [a, st] of Object.entries(saved || {})) {
+        const balBlock = st.balBlock != null ? Number(st.balBlock) : st.balance !== null ? Number(st.coinFrom) - 1 : null;   // older saves: the block before the next one to read
+        state.set(a, { logFrom: Number(st.logFrom), coinFrom: Number(st.coinFrom), balance: st.balance === null ? null : BigInt(st.balance), balBlock, fallback: Boolean(st.fallback), catchUp: true });
+      }
     },
-    depthNeeded: p.depth,
-    minutesPerBlock: p.blockSeconds / 60,
+    depthNeeded: (usd) => (p.depthSeconds ? blocksFor(p.depthSeconds(usd)) : p.depth(usd)),
+    get minutesPerBlock() { return spb / 60; },
+    get secondsPerBlock() { return spb; },
     explorer: (tx) => p.explorer + tx,
     /** EIP-681 payment link (MetaMask mobile, Trust Wallet and others read these) */
     paymentUri(address, coin, units) {
