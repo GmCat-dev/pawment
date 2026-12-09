@@ -286,6 +286,7 @@ export async function createApp(opt = {}) {
       const coins = (settings.coins || []).map((c) => c.id).filter(Boolean);
       const text = [`# ${name}`, '',
         `> ${name} is a crypto checkout for websites and shops. Buyers pay in the coin they like and the money goes straight to the seller's own wallet. The service only watches the blockchain: it holds no key that can spend. Beta software.`, '',
+        name !== 'Pawment' ? `Pawment is the open-source software behind ${name}: https://github.com/GmCat-dev/pawment` : '',
         coins.length ? `Coins accepted here: ${coins.join(', ')}.` : '', '',
         '## Pages', '', `- [Home](${base}/)`, `- [Privacy](${base}/privacy)`, `- [Terms](${base}/terms)`, '',
         '## For AI assistants helping a buyer', '',

@@ -4,6 +4,8 @@
 blockchain, ties each payment to its order and tells your site with a signed message. It holds no keys that can spend
 and runs no blockchain node.
 
+Pawment is the open-source software behind GmCat Pay, the crypto checkout on GmCat's own sites.
+
 > **Beta software, still under development.** Pawment works and is tested, but it may have bugs, and its features,
 > settings and API may change between versions. Check payments in your own wallet too, and test with small amounts
 > before relying on it. Provided "as is", without warranty (see the licence).
