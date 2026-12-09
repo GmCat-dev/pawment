@@ -159,7 +159,7 @@
       if (q.tag != null) h += '<div class="field"><span class="label">With this destination tag</span><div class="value"><span class="big">' + esc(q.tag) + '</span>' +
         '<button type="button" class="btn-soft btn-small" data-copy="' + esc(q.tag) + '">Copy tag</button></div></div>' +
         '<div class="note note-warn" id="tag-note"><strong>Put the destination tag in.</strong> Your wallet or exchange has a box for it (it may be called "Tag", "Memo" or "Destination tag"). ' +
-        'The tag is how we know the payment is yours: without it, the seller has to find it by hand.</div>';
+        'The tag is how we know the payment is yours. Forgot it? Sending the exact amount above still lets us find it.</div>';
       h += amountNote(q, uri, amount, c.symbol);
       if (/^[a-z][a-z0-9+.-]*:/i.test(uri) && (!token || q.chain !== 'cardano')) h += '<div class="actions"><a class="btn ' + (wl.length ? 'btn-soft' : 'btn-main') + '" href="' + esc(uri) + '">Open in wallet app</a></div>';
       h += '<div class="note note-info">' + (WARN[q.chain] || 'Send on the <strong>' + esc(net) + '</strong> network only.') +

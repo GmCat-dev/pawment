@@ -277,10 +277,13 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     const e = Math.floor(Math.log10(usd / unitUsd));
     return e > 0 ? 10n ** BigInt(Math.min(e, 30)) : 1n;
   }
-  function uniqueAmount(address, unit, base, decimals, step) {
+  function uniqueAmount(address, unit, base, decimals, step, { account = null } = {}) {
     // keep the extra tiny: up to 99 small steps (about a cent) first; only if that many orders are waiting on this
-    // address at once, widen to 999, then 9999 steps
-    const taken = new Set(all('SELECT amount FROM quotes WHERE address = ? AND unit = ? AND grace_until > ?', address, unit, now()).map((r) => r.amount));
+    // address at once, widen to 999, then 9999 steps. XRP: unique across the whole account (every tag), so a payment
+    // that forgets the tag can still be matched by its amount.
+    const taken = new Set((account
+      ? all("SELECT amount FROM quotes WHERE (address = ? OR address LIKE ? || '?dt=%') AND unit = ? AND grace_until > ?", account, account, unit, now())
+      : all('SELECT amount FROM quotes WHERE address = ? AND unit = ? AND grace_until > ?', address, unit, now())).map((r) => r.amount));
     for (const [max, tries] of [[99, 300], [999, 500], [9999, 1000]]) {
       for (let t = 0; t < tries; t++) {
         const amt = base + BigInt(1 + Math.floor(Math.random() * max)) * step;
@@ -336,7 +339,8 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     const expires = now() + s.quote_minutes * 60, grace = expires + s.grace_hours * 3600;
     tx(() => {
       const { address, shared } = holdAddress(coin.chain, id, grace);
-      const amount = shared ? uniqueAmount(address, coin.unit, base, coin.decimals, offStep) : base;
+      const tagged = chains[coin.chain].split ? chains[coin.chain].split(address).address : null;   // XRP: tag first, unique amount as the backup
+      const amount = shared || tagged ? uniqueAmount(address, coin.unit, base, coin.decimals, offStep, { account: tagged }) : base;
       // last block height this server read (a little behind the real tip at worst, which only makes the check gentler)
       const tipAt = Number.isFinite(health[coin.chain]?.tip) ? health[coin.chain].tip : null;
       run(`INSERT INTO quotes(id, order_id, coin, chain, unit, decimals, list_usd, discount, usd, price_usd, amount, address, shared, created, expires, grace_until, tip_at, payer)
@@ -402,6 +406,14 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       if (!fresh && !near && chain?.split && chain.split(row.address).tag == null) {
         const acct = chain.split(row.address).address;
         const pool = [...quotesByAddress.entries()].filter(([a]) => chain.split(a).address === acct).flatMap(([, qs]) => qs).filter((q) => !before(q));
+        // the exact amount of one waiting order (amounts are unique across the account): it's that order's payment
+        const exact = pool.filter((c) => c.unit === unit && c.amount === base.amount && !one("SELECT 1 FROM payments WHERE quote_id = ? AND state IN ('seen', 'counted')", c.id));
+        if (exact.length === 1) {
+          const q = exact[0], late = now() > q.grace_until;
+          ins(late ? 'check' : 'seen', q, late ? 'arrived after the grace period' : 'matched by its exact amount (no destination tag)');
+          if (late) flagOrder(q.order_id, 'A payment arrived after the grace period.');
+          continue;
+        }
         const guess = pool.filter((c) => c.unit === unit && withinPct(big(base.amount), big(c.amount), 10) && getOrder(c.order_id)?.status !== 'paid'
           && !one("SELECT 1 FROM payments WHERE quote_id = ? AND state IN ('seen', 'counted')", c.id))
           .sort((x, y) => (dist(x) < dist(y) ? -1 : dist(x) > dist(y) ? 1 : 0))[0];
