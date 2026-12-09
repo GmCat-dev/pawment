@@ -118,13 +118,15 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
   /** A wallet made on the admin page ("Make me a new wallet"): one 0x address for the whole Ethereum family, plus the
    *  Bitcoin / Litecoin / Cardano account PUBLIC keys and the TRON address from the same words. Every part is checked before any is changed; one alert email. */
   const EVM_FAMILY = ['eth', 'base', 'bsc', 'polygon'];
-  async function setNewWallet({ evm, btc, ltc, cardano, trx } = {}, { by = 'admin' } = {}) {
+  async function setNewWallet({ evm, btc, ltc, cardano, trx, doge, xrp } = {}, { by = 'admin' } = {}) {
     const plan = [];
     if (evm) for (const c of EVM_FAMILY) if (chains[c]) plan.push([c, { address: evm }]);
     if (btc && chains.btc) plan.push(['btc', { account_key: btc }]);
     if (ltc && chains.ltc) plan.push(['ltc', { account_key: ltc }]);
     if (cardano && chains.cardano) plan.push(['cardano', { account_key: cardano }]);
     if (trx && chains.trx) plan.push(['trx', { address: trx }]);
+    if (doge && chains.doge) plan.push(['doge', { account_key: doge }]);
+    if (xrp && chains.xrp) plan.push(['xrp', { address: xrp }]);
     if (!plan.length) throw new PayError('bad_chain', 'None of these networks are switched on.');
     for (const [c, spec] of plan) {
       const p = previewWallet(c, spec);
@@ -136,6 +138,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       `The receiving wallet for ${done.join(', ')} was set to a NEW wallet made on the admin page.\n` + (evm ? `Ethereum-family address: ${evm}\n` : '') +
       (btc && chains.btc ? `Bitcoin first address: ${chains.btc.wallet({ account_key: btc }).address(0)}\n` : '') + (ltc && chains.ltc ? `Litecoin first address: ${chains.ltc.wallet({ account_key: ltc }).address(0)}\n` : '') +
       (cardano && chains.cardano ? `Cardano first address: ${chains.cardano.wallet({ account_key: cardano }).address(0)}\n` : '') + (trx && chains.trx ? `TRON address: ${trx}\n` : '') +
+      (doge && chains.doge ? `Dogecoin first address: ${chains.doge.wallet({ account_key: doge }).address(0)}\n` : '') + (xrp && chains.xrp ? `XRP address: ${xrp}\n` : '') +
       `\nIf you did not do this, change it back at once in the admin page: new payments would go to this wallet.`).catch((e) => log('alert failed: ' + e.message));
     return { chains: plan.map((x) => x[0]), changed: done };
   }
@@ -190,6 +193,8 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       uri: c ? c.paymentUri(q.address, { unit: q.unit }, left || amount) : q.address,
       left_uri: c && conf > 0n && left > 0n ? c.paymentUri(q.address, { unit: q.unit }, left) : null,
       pay: c?.payInfo ? c.payInfo(q.unit) : null,
+      // XRP: the order's "address" is r…?dt=<tag>; the buyer sees the plain address and the tag separately
+      ...(c?.split ? { address: c.split(q.address).address, tag: c.split(q.address).tag } : {}),
     };
   }
 
@@ -392,6 +397,20 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       const near = any.filter((c) => c.unit === unit && withinPct(big(base.amount), big(c.amount), 10) && getOrder(c.order_id)?.status !== 'paid' && !one("SELECT 1 FROM payments WHERE quote_id = ? AND state IN ('seen', 'counted')", c.id))
         .sort((x, y) => (dist(x) < dist(y) ? -1 : dist(x) > dist(y) ? 1 : 0))[0];
       const fresh = one("SELECT state FROM addresses WHERE address = ? AND state != 'single'", row.address);
+      // XRP: a payment with no tag at all that is close to a waiting order's amount on the same
+      // address: the buyer probably forgot the tag. A person looks; tiny "dust" spam and payments with someone else's tag are left alone.
+      if (!fresh && !near && chain?.split && chain.split(row.address).tag == null) {
+        const acct = chain.split(row.address).address;
+        const pool = [...quotesByAddress.entries()].filter(([a]) => chain.split(a).address === acct).flatMap(([, qs]) => qs).filter((q) => !before(q));
+        const guess = pool.filter((c) => c.unit === unit && withinPct(big(base.amount), big(c.amount), 10) && getOrder(c.order_id)?.status !== 'paid'
+          && !one("SELECT 1 FROM payments WHERE quote_id = ? AND state IN ('seen', 'counted')", c.id))
+          .sort((x, y) => (dist(x) < dist(y) ? -1 : dist(x) > dist(y) ? 1 : 0))[0];
+        if (guess) {
+          ins('check', guess, 'arrived without this order\'s destination tag');
+          flagOrder(guess.order_id, 'A payment of about the right amount arrived without the order\'s destination tag.');
+          continue;
+        }
+      }
       if (fresh || near) {
         reason = near ? 'amount does not match any waiting order exactly' : 'payment to an order address with no matching order';
         ins('check', near || null, reason);

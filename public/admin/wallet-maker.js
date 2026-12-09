@@ -123,10 +123,11 @@
   }
   function hash160(b) { return sha256(b).then(ripemd160); }
   var B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-  function b58check(payload) {
+  function b58check(payload, alpha) {
+    var A = alpha || B58;
     return sha256(payload).then(sha256).then(function (c) {
-      var b = cat(payload, c.subarray(0, 4)), n = big(b), s = ''; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
-      for (var i = 0; i < b.length && b[i] === 0; i++) s = '1' + s; return s;
+      var b = cat(payload, c.subarray(0, 4)), n = big(b), s = ''; while (n > 0n) { s = A[Number(n % 58n)] + s; n /= 58n; }
+      for (var i = 0; i < b.length && b[i] === 0; i++) s = A[0] + s; return s;
     });
   }
   var CS = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
@@ -260,18 +261,45 @@
     return master(words).then(function (m) { return walk(m, [44 + H, 195 + H, 0 + H, 0, 0]); }).then(function (n) { var k = n.k; n.k = 0n; n.c.fill(0); return tronFromKey(k); });
   }
 
+  // ---- Dogecoin (BIP44 m/44'/3'/0', legacy D… addresses, "dgub" account key, like Trust Wallet)
+  function dogeAccount(words) {
+    var H = 0x80000000;
+    return master(words).then(function (m) { return walk(m, [44 + H, 3 + H]); }).then(function (parent) {
+      var ppub = compressed(parent.k);
+      return child(parent, 0 + H).then(function (acct) {
+        var pub = compressed(acct.k);
+        return Promise.all([hash160(ppub), walk(acct, [0, 0])]).then(function (r) {
+          var payload = cat(new Uint8Array([0x02, 0xfa, 0xca, 0xfd]), new Uint8Array([3]), r[0].subarray(0, 4), u32(0 + H), acct.c, pub);
+          return Promise.all([b58check(payload), hash160(compressed(r[1].k))]).then(function (x) {
+            parent.k = acct.k = r[1].k = 0n; parent.c.fill(0); acct.c.fill(0); r[1].c.fill(0);
+            return b58check(cat(new Uint8Array([0x1e]), x[1])).then(function (first) { return { account_key: x[0], first: first }; });
+          });
+        });
+      });
+    });
+  }
+  // ---- XRP (m/44'/144'/0'/0/0, classic r… address in XRP's own base58 alphabet, like Trust Wallet)
+  var XRP58 = 'rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz';
+  function xrpAddress(words) {
+    var H = 0x80000000;
+    return master(words).then(function (m) { return walk(m, [44 + H, 144 + H, 0 + H, 0, 0]); }).then(function (n) {
+      var pub = compressed(n.k); n.k = 0n; n.c.fill(0);
+      return hash160(pub).then(function (h) { return b58check(cat(new Uint8Array([0]), h), XRP58); });
+    });
+  }
+
   /** everything a new wallet hands to the server: only public keys and addresses */
   function publicParts(words, testnet) {
-    return Promise.all([evmAddress(words, 0), segwitAccount(words, 'btc', testnet), segwitAccount(words, 'ltc', testnet), cardanoAccount(words), tronAddress(words)])
-      .then(function (r) { return { evm: r[0], btc: r[1], ltc: r[2], cardano: r[3], trx: r[4] }; });
+    return Promise.all([evmAddress(words, 0), segwitAccount(words, 'btc', testnet), segwitAccount(words, 'ltc', testnet), cardanoAccount(words), tronAddress(words), dogeAccount(words), xrpAddress(words)])
+      .then(function (r) { return { evm: r[0], btc: r[1], ltc: r[2], cardano: r[3], trx: r[4], doge: r[5], xrp: r[6] }; });
   }
 
   root.PayWalletMaker = {
     /** a brand-new wallet: { words: [12], address: '0x…' } */
     newWallet: function (opts) {
       var ent = root.crypto.getRandomValues(new Uint8Array(16)), testnet = Boolean(opts && opts.testnet);
-      return entropyToWords(ent).then(function (words) { ent.fill(0); return publicParts(words, testnet).then(function (pp) { return { words: words, address: pp.evm, btc: pp.btc, ltc: pp.ltc, cardano: pp.cardano, trx: pp.trx }; }); });
+      return entropyToWords(ent).then(function (words) { ent.fill(0); return publicParts(words, testnet).then(function (pp) { return { words: words, address: pp.evm, btc: pp.btc, ltc: pp.ltc, cardano: pp.cardano, trx: pp.trx, doge: pp.doge, xrp: pp.xrp }; }); });
     },
-    evmAddress: evmAddress, segwitAccount: segwitAccount, cardanoAccount: cardanoAccount, cardanoFirst: cardanoFirst, tronAddress: tronAddress, _tronFromKey: tronFromKey, publicParts: publicParts, _ripemd160: ripemd160, wordsOk: wordsOk, _entropyToWords: entropyToWords, isWord: function (w) { return WORDS.indexOf(w) >= 0; }, wordCount: WORDS.length
+    evmAddress: evmAddress, segwitAccount: segwitAccount, cardanoAccount: cardanoAccount, cardanoFirst: cardanoFirst, tronAddress: tronAddress, dogeAccount: dogeAccount, xrpAddress: xrpAddress, _tronFromKey: tronFromKey, publicParts: publicParts, _ripemd160: ripemd160, wordsOk: wordsOk, _entropyToWords: entropyToWords, isWord: function (w) { return WORDS.indexOf(w) >= 0; }, wordCount: WORDS.length
   };
 })(typeof window !== 'undefined' ? window : globalThis);

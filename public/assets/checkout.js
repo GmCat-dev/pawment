@@ -131,7 +131,9 @@
       trx: 'Use the <strong>' + esc(net) + '</strong> network (TRC-20 for USDT), not Ethereum or BNB Chain.' + (token ? ' A USDT transfer on TRON costs a few TRX in network fees.' : ''),
       xmr: 'Send <strong>Monero (XMR)</strong> on the Monero network.',
       bch: 'This is <strong>Bitcoin Cash (BCH)</strong>: don\'t send Bitcoin (BTC) here.',
-      btc: 'Send <strong>Bitcoin (BTC)</strong> only: not Bitcoin Cash or wrapped BTC.' };
+      btc: 'Send <strong>Bitcoin (BTC)</strong> only: not Bitcoin Cash or wrapped BTC.',
+      doge: 'Send <strong>Dogecoin (DOGE)</strong> on the Dogecoin network: not a DOGE token on BNB Chain or another network.',
+      xrp: 'Send <strong>XRP</strong> on the XRP Ledger: not an XRP token on BNB Chain or another network.' };
     var h = '<section class="card pay">' + statusLine(q);
     if (q.covered) {
       h += '<p>' + esc(nice(Number(q.received) > 0 ? q.received : q.waiting, q.decimals)) + ' ' + esc(c.symbol) + ' is on its way. Nothing more to do: this page turns into your receipt when it is confirmed.</p>' + paymentsTable() + '</section>';
@@ -154,6 +156,10 @@
         '<div class="field"><span class="label">To this ' + esc(net) + ' address</span><div class="mono">' + esc(q.address) + '</div>' +
         '<div class="value"><button type="button" class="btn-soft btn-small" data-copy="' + esc(q.address) + '">Copy address</button>' +
         '<span class="muted small">Check it ends in <span class="ending">' + esc(q.address.slice(-6)) + '</span></span></div></div>';
+      if (q.tag != null) h += '<div class="field"><span class="label">With this destination tag</span><div class="value"><span class="big">' + esc(q.tag) + '</span>' +
+        '<button type="button" class="btn-soft btn-small" data-copy="' + esc(q.tag) + '">Copy tag</button></div></div>' +
+        '<div class="note note-warn" id="tag-note"><strong>Put the destination tag in.</strong> Your wallet or exchange has a box for it (it may be called "Tag", "Memo" or "Destination tag"). ' +
+        'The tag is how we know the payment is yours: without it, the seller has to find it by hand.</div>';
       h += amountNote(q, uri, amount, c.symbol);
       if (/^[a-z][a-z0-9+.-]*:/i.test(uri) && (!token || q.chain !== 'cardano')) h += '<div class="actions"><a class="btn ' + (wl.length ? 'btn-soft' : 'btn-main') + '" href="' + esc(uri) + '">Open in wallet app</a></div>';
       h += '<div class="note note-info">' + (WARN[q.chain] || 'Send on the <strong>' + esc(net) + '</strong> network only.') +
@@ -174,7 +180,7 @@
      payment is found. So say it plainly, in orange, wherever the wallet may not fill it in. */
   function amountNote(q, uri, amount, symbol) {
     var inQr = /[?&](amount|value|uint256|tx_amount)=/.test(uri);
-    var mayDrop = q.chain === 'eth' || q.chain === 'bsc' || q.chain === 'polygon' || q.chain === 'base';
+    var mayDrop = q.chain === 'eth' || q.chain === 'bsc' || q.chain === 'polygon' || q.chain === 'base' || q.chain === 'xrp';   // BitAddy: Trust Wallet left the XRP amount empty too
     if (inQr && !mayDrop) return '';
     return '<div class="note note-warn" id="amount-note">' + (inQr ? 'Some wallets don\'t fill in the amount from this QR code. ' : 'Your wallet won\'t fill in the amount from this QR code. ') +
       'Tap <strong>Copy amount</strong> and paste it into your wallet, then check it reads exactly <strong>' + esc(amount) + ' ' + esc(symbol) + '</strong> before you send.</div>';
@@ -199,7 +205,7 @@
     if (view.refunds.length) {
       h += '<h2>Refunds</h2><table class="list">' + view.refunds.map(function (r) {
         var st = { requested: 'Asked for: the seller will reply', approved: 'Approved: on its way to you', sent: 'Refunded', declined: 'Not approved' }[r.status] || r.status;
-        return '<tr><td>' + esc(when(r.created)) + '<br><span class="mono small">to …' + esc(r.address.slice(-10)) + '</span>' +
+        return '<tr><td>' + esc(when(r.created)) + '<br><span class="mono small">to …' + esc(r.address.replace(/\?dt=(\d+)$/, '').slice(-10)) + (/\?dt=\d+$/.test(r.address) ? ' tag ' + esc(r.address.split('?dt=')[1]) : '') + '</span>' +
           (r.explorer ? '<br><a class="small" href="' + esc(r.explorer) + '" target="_blank" rel="noopener">View refund</a>' : '') + '</td>' +
           '<td>' + esc(nice(r.amount, r.decimals)) + ' ' + esc(r.symbol || r.coin) + '<br><span class="muted small">' + esc(st) + '</span></td></tr>';
       }).join('') + '</table>';
@@ -208,7 +214,8 @@
       h += '<details><summary>' + (view.extra ? 'Ask for the extra back' : 'Ask for a refund') + '</summary>' +
         '<p class="muted small">You can ask until ' + esc(when(view.refund_until)) + '. The seller looks at each request (refunds for what you bought follow the seller\'s own rules) and sends refunds by hand; the network fee for sending it back comes out of the refund. Give a ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address you own: we never send it back to the address you paid from automatically, because exchanges share those.</p>' +
         '<p class="note note-warn">Copy your address from your wallet\'s <b>Receive</b> screen. <b>Never copy it from your transaction history:</b> scammers put fake look-alike addresses there that match the start and the end.</p>' +
-        '<form class="stack" data-form="refund"><label class="label" for="raddr">Your ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address for the refund</label><input id="raddr" name="address" class="mono" autocomplete="off" spellcheck="false" placeholder="' + ({ cardano: 'addr1…', btc: 'bc1… / 1… / 3…', ltc: 'ltc1… / L… / M…', bch: 'bitcoincash:q…', grs: 'grs1… / F… / 3…', eth: '0x…', bsc: '0x…', polygon: '0x…', base: '0x…', trx: 'T…', xmr: '4… / 8…' }[(view.quote || {}).chain] || '') + '">' +
+        '<form class="stack" data-form="refund"><label class="label" for="raddr">Your ' + esc((view.quote && view.quote.chain_name) || 'Cardano') + ' address for the refund</label><input id="raddr" name="address" class="mono" autocomplete="off" spellcheck="false" placeholder="' + ({ cardano: 'addr1…', btc: 'bc1… / 1… / 3…', ltc: 'ltc1… / L… / M…', bch: 'bitcoincash:q…', grs: 'grs1… / F… / 3…', eth: '0x…', bsc: '0x…', polygon: '0x…', base: '0x…', trx: 'T…', xmr: '4… / 8…', doge: 'D…', xrp: 'r…' }[(view.quote || {}).chain] || '') + '">' +
+        ((view.quote || {}).chain === 'xrp' ? '<label class="label" for="rtag">Destination tag (only if your exchange gave you one)</label><input id="rtag" name="tag" class="mono" inputmode="numeric" autocomplete="off" placeholder="leave empty for your own wallet">' : '') +
         '<label class="label" for="rnote">Why (optional)</label><textarea id="rnote" name="note" maxlength="500"></textarea>' +
         '<button type="submit" class="btn-soft">Ask for a refund</button><p class="err" id="refund-msg"></p></form></details>';
     }
@@ -288,7 +295,11 @@
       var out = document.getElementById('refund-msg'); out.textContent = '';
       var addr = f.address.value.trim();
       if (addr.length < 20) { out.textContent = 'That address looks too short.'; return; }
-      ask({ title: 'Ask for a refund?', text: 'The refund goes to ' + addr.slice(0, 8) + '…' + addr.slice(-8) + '. Please check the start and the ending against your wallet\'s Receive screen. A refund sent to a wrong address can\'t be taken back.', ok: 'Ask for refund', cancel: 'Go back' })
+      var rtag = f.tag ? f.tag.value.trim() : '';
+      if (rtag && !/^\d{1,10}$/.test(rtag)) { out.textContent = 'A destination tag is a number.'; return; }
+      var shown = addr.slice(0, 8) + '…' + addr.slice(-8) + (rtag ? ' with destination tag ' + rtag : '');
+      if (rtag) addr = addr + '?dt=' + rtag;
+      ask({ title: 'Ask for a refund?', text: 'The refund goes to ' + shown + '. Please check the start and the ending against your wallet\'s Receive screen. A refund sent to a wrong address can\'t be taken back.', ok: 'Ask for refund', cancel: 'Go back' })
         .then(function (yes) {
           if (!yes) return;
           busy = true;

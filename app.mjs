@@ -21,6 +21,7 @@ import { createWalletPay } from './chains/cardano-wallet.mjs';
 import { createUtxoChain } from './chains/utxo.mjs';
 import { createEvmChain, EVM } from './chains/evm.mjs';
 import { createTronChain } from './chains/tron.mjs';
+import { createXrpChain } from './chains/xrp.mjs';
 import { createMoneroChain } from './chains/monero.mjs';
 import { sha256, safeEqual, ID_RE, hmac as hmacHex } from './core/util.mjs';
 
@@ -88,7 +89,7 @@ export async function createApp(opt = {}) {
   }
 
   // one plug-in per chain that the coin list uses (adding a new chain to settings needs a restart)
-  const UTXO = { btc: 'BTC', ltc: 'LTC', bch: 'BCH', grs: 'GRS' };
+  const UTXO = { btc: 'BTC', ltc: 'LTC', bch: 'BCH', grs: 'GRS', doge: 'DOGE' };
   const chains = {};
   const cardanoSource = createCardanoSource({ network: settings.network, fetchJson, blockfrostKey: () => readKeyFile(secrets().blockfrost_key_file) });
   for (const id of new Set(settings.coins.map((c) => c.chain))) {
@@ -96,6 +97,7 @@ export async function createApp(opt = {}) {
     else if (UTXO[id]) chains[id] = createUtxoChain(UTXO[id], { network: settings.network });
     else if (id === 'xmr') chains.xmr = createMoneroChain({ network: settings.network });
     else if (id === 'trx') chains.trx = createTronChain({ network: settings.network, tokens: () => settings.coins.filter((c) => c.chain === 'trx' && c.unit.startsWith('trc20:')).map((c) => ({ contract: c.unit.slice(6) })) });
+    else if (id === 'xrp') chains.xrp = createXrpChain({ network: settings.network });
     else if (EVM[id]) chains[id] = createEvmChain(id, { network: settings.network, tokens: () => settings.coins.filter((c) => c.chain === id && c.unit.startsWith('erc20:')).map((c) => ({ contract: c.unit.slice(6) })) });
     else console.log(`coin list mentions chain "${id}", which this version can't watch yet: its coins stay unavailable`);
   }
@@ -489,12 +491,14 @@ export async function createApp(opt = {}) {
         }
         if (a === 'wallet/set-new' || a === 'wallet/set-evm-family') {   // "Make me a new wallet": only public parts ever reach the server
           if (!passwordOk(body.password)) return send(res, 403, { error: 'password', message: 'The password is not right.' });
-          const evm = String(body.evm || body.address || '').trim(), btc = String(body.btc || '').trim(), ltc = String(body.ltc || '').trim(), cardano = String(body.cardano || '').trim().toLowerCase(), trx = String(body.trx || '').trim();
+          const evm = String(body.evm || body.address || '').trim(), btc = String(body.btc || '').trim(), ltc = String(body.ltc || '').trim(), cardano = String(body.cardano || '').trim().toLowerCase(), trx = String(body.trx || '').trim(), doge = String(body.doge || '').trim(), xrp = String(body.xrp || '').trim();
           if (evm && !/^0x[0-9a-fA-F]{40}$/.test(evm)) return send(res, 400, { error: 'bad_wallet', message: 'That is not a 0x address.' });
           if ([btc, ltc].some((k) => k && !/^[zv]pub[1-9A-HJ-NP-Za-km-z]{100,112}$/.test(k))) return send(res, 400, { error: 'bad_wallet', message: 'Only public account keys (zpub / vpub) are accepted.' });
           if (cardano && !/^[0-9a-f]{128}$/.test(cardano)) return send(res, 400, { error: 'bad_wallet', message: 'The Cardano part must be an account public key.' });
           if (trx && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trx)) return send(res, 400, { error: 'bad_wallet', message: 'That is not a TRON address.' });
-          return send(res, 200, await engine.setNewWallet({ evm, btc, ltc, cardano, trx }, { by: 'admin page (new wallet)' }));
+          if (doge && !/^dgub[1-9A-HJ-NP-Za-km-z]{100,112}$/.test(doge)) return send(res, 400, { error: 'bad_wallet', message: 'Only a public Dogecoin account key (dgub) is accepted.' });
+          if (xrp && !/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(xrp)) return send(res, 400, { error: 'bad_wallet', message: 'That is not an XRP address.' });
+          return send(res, 200, await engine.setNewWallet({ evm, btc, ltc, cardano, trx, doge, xrp }, { by: 'admin page (new wallet)' }));
         }
         if (a === 'settings') {
           try {

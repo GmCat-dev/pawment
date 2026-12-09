@@ -144,7 +144,7 @@ export function ckdPub({ key, chain }, i) {
  */
 export function parseExtended(str, versions, { check = sha256d } = {}) {
   const s = String(str || '').trim();
-  if (/^[a-z]prv|^[A-Z][a-z]prv|^tprv|^[uvy]prv/.test(s)) throw new Error('That is a PRIVATE key. Never paste it anywhere; only the public one (…pub) is needed.');
+  if (/^[a-z]prv|^[A-Z][a-z]prv|^tprv|^[uvy]prv|^dgpv/.test(s)) throw new Error('That is a PRIVATE key. Never paste it anywhere; only the public one (…pub) is needed.');
   let raw;
   try { raw = b58uncheck(s, check); } catch { throw new Error('That extended public key could not be read (a character may be wrong or missing).'); }
   if (raw.length !== 78) throw new Error('That is not an extended public key.');

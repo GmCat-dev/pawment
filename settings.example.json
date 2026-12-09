@@ -268,6 +268,36 @@
       "min_usd": 3
     },
     {
+      "id": "DOGE",
+      "chain": "doge",
+      "unit": "sat",
+      "decimals": 8,
+      "name": "Dogecoin",
+      "symbol": "DOGE",
+      "kind": "native",
+      "price": {
+        "feeds": [
+          "coingecko:dogecoin",
+          "kraken:XDGUSD"
+        ]
+      }
+    },
+    {
+      "id": "XRP",
+      "chain": "xrp",
+      "unit": "drop",
+      "decimals": 6,
+      "name": "XRP",
+      "symbol": "XRP",
+      "kind": "native",
+      "price": {
+        "feeds": [
+          "coingecko:ripple",
+          "kraken:XRPUSD"
+        ]
+      }
+    },
+    {
       "id": "XMR",
       "chain": "xmr",
       "unit": "piconero",

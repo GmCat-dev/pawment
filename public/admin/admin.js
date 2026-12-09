@@ -129,24 +129,26 @@
     trx: ['TRON (TRX, USDT)', 'one ordinary <b>TRON address</b> (starts with T; TronLink, Trust Wallet…)', 'T…'],
     xmr: ['Monero (XMR)', 'your wallet\'s <b>primary address</b> (starts with 4) and its <b>private VIEW key</b> (64 characters), on two lines. The view key only lets this server see incoming payments; never paste the spend key or the seed', 'primary address (4…)\nprivate view key (64 letters and numbers)'],
     grs: ['Groestlcoin (GRS)', 'the wallet\'s <b>extended public key</b>: <code>zpub</code>, <code>ypub</code> or <code>xpub</code> from Electrum-GRS', 'zpub… / ypub… / xpub… or grs1…'],
+    doge: ['Dogecoin (DOGE)', 'the wallet\'s <b>extended public key</b>: <code>dgub</code> (Trust Wallet, Dogecoin Core) or <code>xpub</code>, for a fresh D… address per order', 'dgub… / xpub… or D…'],
+    xrp: ['XRP (XRP Ledger)', 'one ordinary classic <b>XRP address</b> (starts with r; Trust Wallet, Xaman…). Each order gets its own destination tag. Use an address no other shop uses, and keep at least 1 XRP on it (the XRP Ledger\'s reserve)', 'r…'],
     bch: ['Bitcoin Cash (BCH)', 'the wallet\'s <b>extended public key</b> (<code>xpub</code>, e.g. from Electron Cash)', 'xpub… or bitcoincash:q…'],
   };
   function specFrom(raw) {
     var parts = raw.split(/\s+/), key = parts.find(function (x) { return /^[0-9a-fA-F]{64}$/.test(x); }), adr = parts.find(function (x) { return /^[48][0-9A-Za-z]{90,110}$/.test(x); });
     if (key && adr) return { address: adr, view_key: key };
-    return /^(xpub|ypub|zpub|Ltub|Mtub|tpub|upub|vpub|acct_xvk)/.test(raw) ? { account_key: raw } : { address: raw };
+    return /^(xpub|ypub|zpub|Ltub|Mtub|tpub|upub|vpub|dgub|acct_xvk)/.test(raw) ? { account_key: raw } : { address: raw };
   }
   /* ---------- "Make me a new wallet" (Ethereum family). The words live only in this variable and on screen; the server gets the address. */
   var EVM = ['eth', 'base', 'bsc', 'polygon'], maker = null;
   function wipeMaker() { if (maker && maker.words) maker.words.fill(''); maker = null; }
-  function canMake(d) { return window.PayWalletMaker && window.crypto && crypto.subtle && EVM.concat(['btc', 'ltc', 'cardano', 'trx']).some(function (c) { return c in d.wallets; }); }
+  function canMake(d) { return window.PayWalletMaker && window.crypto && crypto.subtle && EVM.concat(['btc', 'ltc', 'cardano', 'trx', 'doge', 'xrp']).some(function (c) { return c in d.wallets; }); }
   function pathsCard(d) {
     if (!canMake(d)) return '';
     if (EVM.some(function (c) { return d.wallets[c]; }) || Object.keys(d.wallets).some(function (c) { return d.wallets[c]; }))
-      return '<div class="card"><h2>Starting fresh?</h2><p class="muted small">You can also make a brand-new wallet right here (Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin, Cardano, TRON), then open it in Trust Wallet.</p><button data-mk="start">Make me a new wallet</button></div>';
+      return '<div class="card"><h2>Starting fresh?</h2><p class="muted small">You can also make a brand-new wallet right here (Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin, Cardano, TRON, Dogecoin, XRP), then open it in Trust Wallet.</p><button data-mk="start">Make me a new wallet</button></div>';
     return '<h1>Where should payments go?</h1><p class="muted">Money always goes straight to a wallet you own. This server only watches for it arriving and can never move it.</p>' +
       '<div class="paths"><button class="path" data-mk="own"><span class="tag">Most people</span><h2>I already have a wallet</h2><p>Paste view-only details from the wallet app you already use (Trust Wallet, MetaMask, Eternl, Sparrow…).</p><p class="muted small">Nothing secret is ever asked for. Takes 2 to 5 minutes per coin.</p></button>' +
-      '<button class="path" data-mk="start"><span class="tag">Starting fresh</span><h2>Make me a new wallet</h2><p>12 recovery words are made right here in your browser. You write them down, then open them in Trust Wallet to see your money.</p><p class="muted small">For Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin, Cardano and TRON. The words never leave this device. Takes about 10 minutes.</p></button></div>' +
+      '<button class="path" data-mk="start"><span class="tag">Starting fresh</span><h2>Make me a new wallet</h2><p>12 recovery words are made right here in your browser. You write them down, then open them in Trust Wallet to see your money.</p><p class="muted small">For Ethereum, Base, BNB Smart Chain, Polygon, Bitcoin, Litecoin, Cardano, TRON, Dogecoin and XRP. The words never leave this device. Takes about 10 minutes.</p></button></div>' +
       '<p class="muted small">Not sure? If you already have a crypto wallet app, pick the first one.</p>';
   }
   var MK_STEPS = ['Get ready', 'Your words', 'Check', 'Open in Trust Wallet', 'Use it'];
@@ -169,14 +171,15 @@
       '<p class="note bad" id="mkerr" hidden></p><div class="row"><button class="primary" data-mk="check">Check</button><button data-mk="again">Show the words again</button></div></div>';
     if (m.step === 4) return st + '<div class="card"><h1>Open it in Trust Wallet</h1>' +
       '<ol><li>Open Trust Wallet and tap <b>Settings → Wallets → +</b>.</li><li>Choose <b>I already have a wallet</b>, then <b>Secret phrase</b>.</li><li>Type your 12 words from the paper, and name it something like <b>"Payments"</b>.</li>' +
-      '<li>For each coin below, tap it, then <b>Receive</b>. (If Bitcoin, Litecoin, Cardano or TRON isn\'t in the list, add it with the <b>+</b> / search first.)</li></ol><p>Trust Wallet must show <b>exactly</b> these addresses:</p>' +
+      '<li>For each coin below, tap it, then <b>Receive</b>. (If Bitcoin, Litecoin, Cardano, TRON, Dogecoin or XRP isn\'t in the list, add it with the <b>+</b> / search first.)</li></ol><p>Trust Wallet must show <b>exactly</b> these addresses:</p>' +
       '<table class="addr">' + mkRows(d, m).map(function (r) { return '<tr><td>' + r[0] + '</td><td class="bigaddr">' + bigAddr(r[1]) + '</td></tr>'; }).join('') + '</table>' +
       '<p class="muted small">Compare the start and the end of each, then glance over the middle.</p>' +
+      ('xrp' in d.wallets ? '<p class="note warn small"><b>XRP:</b> a new XRP address can\'t receive until at least 1 XRP has been sent to it once (an XRP Ledger rule). Send 1–2 XRP to it before taking XRP payments.</p>' : '') +
       '<div class="row"><button class="primary" data-mk="match">Trust Wallet shows the same</button><button data-mk="nomatch">It\'s different</button></div>' +
       '<p class="note bad" id="mknm" hidden>Stop here: nothing has been saved. Check the 12 words were typed in order. If it\'s still different, go back and use "I already have a wallet" instead.</p></div>';
     return '';
   }
-  function mkChains(d) { return EVM.concat(['btc', 'ltc', 'cardano', 'trx']).filter(function (c) { return c in d.wallets; }); }
+  function mkChains(d) { return EVM.concat(['btc', 'ltc', 'cardano', 'trx', 'doge', 'xrp']).filter(function (c) { return c in d.wallets; }); }
   function bigAddr(a) { return '<code>' + esc(a.slice(0, 8)) + '</code><code class="mid">' + esc(a.slice(8, -6)) + '</code><code>' + esc(a.slice(-6)) + '</code>'; }
   function mkRows(d, m) {
     var rows = [], evm = EVM.filter(function (c) { return c in d.wallets; });
@@ -185,6 +188,8 @@
     if ('ltc' in d.wallets) rows.push(['<b>Litecoin</b>', m.ltc.first]);
     if ('cardano' in d.wallets && m.adaFirst) rows.push(['<b>Cardano</b>', m.adaFirst]);
     if ('trx' in d.wallets) rows.push(['<b>TRON</b>', m.trx]);
+    if ('doge' in d.wallets) rows.push(['<b>Dogecoin</b>', m.doge.first]);
+    if ('xrp' in d.wallets) rows.push(['<b>XRP</b>', m.xrp]);
     return rows;
   }
   function walletView(d) {
@@ -276,12 +281,15 @@
     if (k === 'start') { wipeMaker(); maker = { step: 1 }; return redraw(); }
     if (k === 'ready') return PayWalletMaker.newWallet({ testnet: last.network === 'testnet' }).then(function (w) {
       var pick = [], n = w.words.length; while (pick.length < 3) { var i = crypto.getRandomValues(new Uint32Array(1))[0] % n; if (pick.indexOf(i) < 0) pick.push(i); }
-      maker = { step: 2, words: w.words, address: w.address, btc: w.btc, ltc: w.ltc, cardano: w.cardano, trx: w.trx, checks: pick.sort(function (a, b) { return a - b; }), shown: false };
+      maker = { step: 2, words: w.words, address: w.address, btc: w.btc, ltc: w.ltc, cardano: w.cardano, trx: w.trx, doge: w.doge, xrp: w.xrp, checks: pick.sort(function (a, b) { return a - b; }), shown: false };
+      var dogeCheck = 'doge' in last.wallets ? api('POST', 'wallet/preview', { chain: 'doge', spec: { account_key: w.doge.account_key } }).then(function (p) { if (p.first_addresses[0] !== w.doge.first) throw new Error('The browser and the server worked out different Dogecoin addresses, so nothing was made. Please tell support.'); }) : Promise.resolve();
+      return dogeCheck.then(function () {
       if (!('cardano' in last.wallets)) return redraw();
       return Promise.all([PayWalletMaker.cardanoFirst(w.words, last.network === 'testnet'), api('POST', 'wallet/preview', { chain: 'cardano', spec: { account_key: w.cardano } })]).then(function (r) {
         if (r[0] !== r[1].first_addresses[0]) { wipeMaker(); redraw(); throw new Error('The browser and the server worked out different Cardano addresses, so nothing was made. Please tell support.'); }   // two separate calculations must agree
         maker.adaFirst = r[0]; redraw();
       });
+      }).catch(function (e) { wipeMaker(); redraw(); throw e; });
     }).catch(function (e) { toast('Could not make a wallet in this browser: ' + e.message); });
     if (!maker) return;
     if (k === 'show') { maker.shown = true; return redraw(); }
@@ -301,6 +309,8 @@
         if (have.indexOf('ltc') >= 0) body.ltc = maker.ltc.account_key;
         if (have.indexOf('cardano') >= 0) body.cardano = maker.cardano;
         if (have.indexOf('trx') >= 0) body.trx = maker.trx;
+        if (have.indexOf('doge') >= 0) body.doge = maker.doge.account_key;
+        if (have.indexOf('xrp') >= 0) body.xrp = maker.xrp;
         return api('POST', 'wallet/set-new', body).then(function (r) {
           wipeMaker();
           return load().then(function () { return ask({ title: 'Done', text: 'Payments on ' + (r.changed.length ? r.changed.join(', ') : 'those networks') + ' now go to your new wallet. You\'ll see them arrive in Trust Wallet. Keep your paper somewhere safe, with important documents.', ok: 'OK', cancel: false }); });
@@ -328,7 +338,7 @@
       var rid = card.dataset.refund, r = last.to_check.refunds.find(function (x) { return x.id === rid; });
       if (b.dataset.ract === 'approve') return ask({ title: 'Approve this refund?', text: 'Then send it from your wallet. It is noticed automatically when it arrives, and the buyer sees it.', ok: 'Approve' }).then(function (y) { if (y) return act('action/refund_approve/' + rid); }).catch(fail);
       if (b.dataset.ract === 'decline') return ask({ title: 'Decline this refund?', text: 'Optional: a short reason.', input: 'text', ok: 'Decline' }).then(function (v) { if (v !== false) return act('action/refund_decline/' + rid, { note: v || '' }); }).catch(fail);
-      if (b.dataset.ract === 'send') { var amt = fmt(r.amount, r.decimals), uri = r.uri || r.address; return ask({ title: 'Send ' + amt + ' ' + (r.symbol || r.coin) + ' (' + (r.chain_name || '') + ')', html: '<div class="center">' + qr(uri) + '</div><p>To <code>' + esc(r.address) + '</code></p><p class="note warn">Copy the address from here or scan the code. <b>Never copy it from your wallet\'s history:</b> scammers put fake look-alike addresses there that match the start and the end.</p><p class="muted">Check it starts with <b>' + esc(r.address.slice(0, 8)) + '</b> and ends in <b>' + esc(r.address.slice(-6)) + '</b> in your wallet before sending. The network fee comes out of the refund: send this amount minus your wallet\'s fee.</p>', ok: 'Close', cancel: false }); }
+      if (b.dataset.ract === 'send') { var amt = fmt(r.amount, r.decimals), uri = r.uri || r.address, dt = String(r.address).match(/^(.*)\?dt=(\d+)$/), to = dt ? dt[1] : r.address; return ask({ title: 'Send ' + amt + ' ' + (r.symbol || r.coin) + ' (' + (r.chain_name || '') + ')', html: '<div class="center">' + qr(uri) + '</div><p>To <code>' + esc(to) + '</code></p>' + (dt ? '<p><b>Destination tag: ' + esc(dt[2]) + '</b> (put it in your wallet\'s Tag / Memo box, or the exchange can\'t tell the refund is theirs)</p>' : '') + '<p class="note warn">Copy the address from here or scan the code. <b>Never copy it from your wallet\'s history:</b> scammers put fake look-alike addresses there that match the start and the end.</p><p class="muted">Check it starts with <b>' + esc(to.slice(0, 8)) + '</b> and ends in <b>' + esc(to.slice(-6)) + '</b> in your wallet before sending. The network fee comes out of the refund: send this amount minus your wallet\'s fee.</p>', ok: 'Close', cancel: false }); }
       if (b.dataset.ract === 'sent') return ask({ title: 'Refund sent?', text: 'Paste the transaction ID from your wallet.', input: 'text', ok: 'Next' }).then(function (v) {
         if (!v) return;
         return ask({ title: 'How much was sent?', text: 'The amount that left your wallet for the buyer, after the network fee (leave empty if it was exactly ' + fmt(r.amount, r.decimals) + ' ' + (r.symbol || r.coin) + ').', input: 'text', placeholder: 'e.g. 2.95', ok: 'Mark as refunded' })
@@ -409,7 +419,7 @@
       var card = b.closest('[data-chain]'), chain = card.dataset.chain, raw = $('.wal', card).value.trim(), spec = specFrom(raw), out = $('.walOut', card);
       return api('POST', 'wallet/preview', { chain: chain, spec: spec }).then(function (p) {
         out.dataset.spec = JSON.stringify(spec);
-        out.innerHTML = '<p>' + esc(p.label) + '.</p><p class="muted small">Check that ' + (p.kind === 'account' ? 'these match the first receive addresses in your wallet app' : 'this is your address') + ':</p><ol start="0">' + p.first_addresses.map(function (a) { return '<li><code>' + esc(a) + '</code></li>'; }).join('') + '</ol><button class="primary" data-wallet="save">They match: use this wallet</button>';
+        out.innerHTML = '<p>' + esc(p.label) + '.</p><p class="muted small">Check that ' + (p.chain === 'xrp' ? 'this is your XRP address (each order adds its own destination tag, shown after ?dt=)' : p.kind === 'account' ? 'these match the first receive addresses in your wallet app' : 'this is your address') + ':</p><ol start="0">' + p.first_addresses.map(function (a) { return '<li><code>' + esc(a) + '</code></li>'; }).join('') + '</ol><button class="primary" data-wallet="save">They match: use this wallet</button>';
       }).catch(function (er) { out.innerHTML = '<p class="note bad">' + esc(er.message) + '</p>'; });
     }
     if (b.dataset.wallet === 'save') {

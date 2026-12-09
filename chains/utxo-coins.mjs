@@ -76,6 +76,13 @@ export const PROFILES = {
     servers: ['bch.imaginary.cash:50002', 'electroncash.dk:50002', 'bch.loping.net:50002', 'electrum.imaginary.cash:50002'],
     testnet: { cash: 'bchtest', p2pkh: 0x6f, p2sh: 0xc4, versions: { '043587cf': P2PKH }, explorer: 'https://tbch.loping.net/tx/', servers: ['blackie.c3-soft.com:60002'] },
   },
+  DOGE: {
+    id: 'DOGE', name: 'Dogecoin', unitName: 'koinu', decimals: 8, p2pkh: 0x1e, p2sh: 0x16, scheme: 'dogecoin',
+    // Dogecoin has no SegWit: legacy D… addresses. Trust Wallet and Dogecoin Core export "dgub"; some wallets use plain xpub
+    versions: { '02facafd': P2PKH, '0488b21e': P2PKH },
+    explorer: 'https://blockchair.com/dogecoin/transaction/', minutesPerBlock: 1, depth: (usd) => (usd <= 500 ? 6 : usd <= 5000 ? 12 : 30),
+    servers: ['electrum1.cipig.net:20060', 'electrum2.cipig.net:20060', 'doge.aftrek.org:50002'],
+  },
   GRS: {
     id: 'GRS', name: 'Groestlcoin', unitName: 'gro', decimals: 8, hrp: 'grs', p2pkh: 36, p2sh: 5, scheme: 'groestlcoin',
     check: groestl512d,   // Groestlcoin's base58 checksums use Groestl-512 (twice) instead of SHA-256
