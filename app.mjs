@@ -487,6 +487,12 @@ export async function createApp(opt = {}) {
           if (!passwordOk(body.password)) return send(res, 403, { error: 'password', message: 'The password is not right.' });
           return send(res, 200, await engine.setWallet(String(body.chain || ''), body.spec || {}, { by: 'admin page' }));
         }
+        if (a === 'wallet/set-evm-family') {   // "Make me a new wallet": only the 0x address ever reaches the server
+          if (!passwordOk(body.password)) return send(res, 403, { error: 'password', message: 'The password is not right.' });
+          const address = String(body.address || '').trim();
+          if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return send(res, 400, { error: 'bad_wallet', message: 'That is not a 0x address.' });
+          return send(res, 200, await engine.setEvmFamily(address, { by: 'admin page (new wallet)' }));
+        }
         if (a === 'settings') {
           try {
             const next = validate({ ...settings, ...body, sites: body.sites ?? settings.sites, network: settings.network, public_url: settings.public_url });

@@ -136,8 +136,49 @@
     if (key && adr) return { address: adr, view_key: key };
     return /^(xpub|ypub|zpub|Ltub|Mtub|tpub|upub|vpub|acct_xvk)/.test(raw) ? { account_key: raw } : { address: raw };
   }
+  /* ---------- "Make me a new wallet" (Ethereum family). The words live only in this variable and on screen; the server gets the address. */
+  var EVM = ['eth', 'base', 'bsc', 'polygon'], maker = null;
+  function wipeMaker() { if (maker && maker.words) maker.words.fill(''); maker = null; }
+  function canMake(d) { return window.PayWalletMaker && window.crypto && crypto.subtle && EVM.some(function (c) { return c in d.wallets; }); }
+  function pathsCard(d) {
+    if (!canMake(d)) return '';
+    if (EVM.some(function (c) { return d.wallets[c]; }) || Object.keys(d.wallets).some(function (c) { return d.wallets[c]; }))
+      return '<div class="card"><h2>Starting fresh?</h2><p class="muted small">You can also make a brand-new wallet for the Ethereum family (Ethereum, Base, BNB Smart Chain, Polygon) right here, then open it in Trust Wallet.</p><button data-mk="start">Make me a new wallet</button></div>';
+    return '<h1>Where should payments go?</h1><p class="muted">Money always goes straight to a wallet you own. This server only watches for it arriving and can never move it.</p>' +
+      '<div class="paths"><button class="path" data-mk="own"><span class="tag">Most people</span><h2>I already have a wallet</h2><p>Paste view-only details from the wallet app you already use (Trust Wallet, MetaMask, Eternl, Sparrow…).</p><p class="muted small">Nothing secret is ever asked for. Takes 2 to 5 minutes per coin.</p></button>' +
+      '<button class="path" data-mk="start"><span class="tag">Starting fresh</span><h2>Make me a new wallet</h2><p>12 recovery words are made right here in your browser. You write them down, then open them in Trust Wallet to see your money.</p><p class="muted small">For Ethereum, Base, BNB Smart Chain and Polygon. The words never leave this device. Takes about 10 minutes.</p></button></div>' +
+      '<p class="muted small">Not sure? If you already have a crypto wallet app, pick the first one.</p>';
+  }
+  var MK_STEPS = ['Get ready', 'Your words', 'Check', 'Open in Trust Wallet', 'Use it'];
+  function makerView(d) {
+    var m = maker, st = '<p><a href="#" data-mk="cancel">← Back to the Wallet page</a></p><div class="steps">' + MK_STEPS.map(function (t, i) { return '<span class="' + (m.step === i + 1 ? 'on' : '') + '">' + (i + 1) + ' ' + t + '</span>'; }).join('') + '</div>';
+    var had = (d.wallets.eth || d.wallets.base || {}).first_address;
+    if (m.step === 1) return st + '<div class="card"><h1>Before you start</h1><ul class="check">' +
+      '<li>Get <b>paper and a pen</b>. You\'ll write down 12 words.</li><li>Be somewhere <b>private</b>. Nobody should see your screen.</li>' +
+      '<li><b>No photos or screenshots</b> of the words, and don\'t save them in email, notes or the cloud.</li>' +
+      '<li>These 12 words <b>are</b> the money. Anyone who has them can take it. <b>Nobody from here will ever ask you for them.</b></li>' +
+      '<li>If you lose them and your phone, the money is gone for good. Nobody can reset them.</li></ul>' +
+      (had ? '<p class="note warn">This replaces your current Ethereum-family wallet (<code>' + esc(had.slice(0, 8) + '…' + had.slice(-6)) + '</code>) for <b>new</b> payments. Money already there stays there, and orders already waiting are still watched.</p>' : '') +
+      '<div class="row"><button class="primary" data-mk="ready">I\'m ready</button></div></div>';
+    if (m.step === 2) return st + '<div class="card' + (m.shown ? '' : ' hide') + '"><h1>Your 12 recovery words</h1><p class="muted">Made just now in this browser. Write them down in this order.</p>' +
+      '<div class="words">' + m.words.map(function (w, i) { return '<div><i>' + (i + 1) + '</i>' + esc(w) + '</div>'; }).join('') + '</div>' +
+      '<div class="row">' + (m.shown ? '<button class="primary" data-mk="wrote">I wrote them all down</button>' : '<button class="primary" data-mk="show">Show my words</button>') + '</div>' +
+      '<p class="note warn small">When you leave this page or finish, the words are wiped from it. They are never sent anywhere.</p></div>';
+    if (m.step === 3) return st + '<div class="card"><h1>Quick check</h1><p class="muted">Type these words from your paper, so we know it\'s written down right.</p><div class="grid chk">' +
+      m.checks.map(function (i) { return '<label>Word ' + (i + 1) + ' <input data-chk="' + i + '" autocomplete="off" autocapitalize="none" spellcheck="false"></label>'; }).join('') + '</div>' +
+      '<p class="note bad" id="mkerr" hidden></p><div class="row"><button class="primary" data-mk="check">Check</button><button data-mk="again">Show the words again</button></div></div>';
+    if (m.step === 4) return st + '<div class="card"><h1>Open it in Trust Wallet</h1>' +
+      '<ol><li>Open Trust Wallet and tap <b>Settings → Wallets → +</b>.</li><li>Choose <b>I already have a wallet</b>, then <b>Secret phrase</b>.</li><li>Type your 12 words from the paper, and name it something like <b>"Payments"</b>.</li>' +
+      '<li>Tap <b>Ethereum</b> (or Base), then <b>Receive</b>.</li></ol><p>Trust Wallet must show <b>exactly</b> this address:</p>' +
+      '<p class="bigaddr"><code>' + esc(m.address.slice(0, 8)) + '</code><code class="mid">' + esc(m.address.slice(8, -6)) + '</code><code>' + esc(m.address.slice(-6)) + '</code></p>' +
+      '<p class="muted small">The same address is used on Ethereum, Base, BNB Smart Chain and Polygon. Compare the start and the end, then glance over the middle.</p>' +
+      '<div class="row"><button class="primary" data-mk="match">Trust Wallet shows the same</button><button data-mk="nomatch">It\'s different</button></div>' +
+      '<p class="note bad" id="mknm" hidden>Stop here: nothing has been saved. Check the 12 words were typed in order. If it\'s still different, go back and use "I already have a wallet" instead.</p></div>';
+    return '';
+  }
   function walletView(d) {
-    return Object.keys(d.wallets).map(function (chain) {
+    if (maker) return makerView(d);
+    return pathsCard(d) + Object.keys(d.wallets).map(function (chain) {
       var w = d.wallets[chain], hn = HINT[chain] || [chain, 'an extended public key', ''];
       return '<div class="card" data-chain="' + esc(chain) + '"><h2>Receiving wallet: ' + esc(hn[0]) + '</h2>' +
         (w ? '<p>' + esc(w.label) + ' · set ' + when(w.created) + '</p><p class="muted">Main address: <code>' + esc(w.first_address) + '</code></p>' +
@@ -217,11 +258,40 @@
   function act(p, body, msg) { return api('POST', p, body || {}).then(function (r) { if (msg) toast(msg); return load().then(function () { return r; }); }); }
   function fail(e) { toast(e.message); }
 
+  function makerClick(k) {
+    var redraw = function () { render(last); scrollTo(0, 0); };
+    if (k === 'own') { var c = $('[data-chain]'); if (c) c.scrollIntoView({ behavior: 'smooth' }); return; }
+    if (k === 'cancel') { wipeMaker(); return redraw(); }
+    if (k === 'start') { wipeMaker(); maker = { step: 1 }; return redraw(); }
+    if (k === 'ready') return PayWalletMaker.newWallet().then(function (w) {
+      var pick = [], n = w.words.length; while (pick.length < 3) { var i = crypto.getRandomValues(new Uint32Array(1))[0] % n; if (pick.indexOf(i) < 0) pick.push(i); }
+      maker = { step: 2, words: w.words, address: w.address, checks: pick.sort(function (a, b) { return a - b; }), shown: false }; redraw();
+    }).catch(function (e) { toast('Could not make a wallet in this browser: ' + e.message); });
+    if (!maker) return;
+    if (k === 'show') { maker.shown = true; return redraw(); }
+    if (k === 'wrote' || k === 'again') { maker.step = k === 'wrote' ? 3 : 2; return redraw(); }
+    if (k === 'check') {
+      var bad = maker.checks.filter(function (i) { var el = $('[data-chk="' + i + '"]'); return (el.value || '').trim().toLowerCase() !== maker.words[i]; });
+      if (!bad.length) { maker.step = 4; return redraw(); }
+      var er = $('#mkerr'); er.hidden = false; er.textContent = 'Word ' + bad.map(function (i) { return i + 1; }).join(' and ') + ' doesn\'t match. Check your paper, or show the words again.'; return;
+    }
+    if (k === 'nomatch') { $('#mknm').hidden = false; return; }
+    if (k === 'match') return ask({ title: 'Use this new wallet for payments?', text: 'New ETH, USDC and USDT payments on Ethereum, Base, BNB Smart Chain and Polygon go to ' + maker.address.slice(0, 8) + '…' + maker.address.slice(-6) + '. Only this address is saved; the words are wiped from this page. An urgent email is sent. Enter the dashboard password to confirm.', input: 'password', ok: 'Use this wallet' })
+      .then(function (pw) {
+        if (!pw) return;
+        return api('POST', 'wallet/set-evm-family', { address: maker.address, password: pw }).then(function (r) {
+          wipeMaker();
+          return load().then(function () { return ask({ title: 'Done', text: 'Payments on ' + (r.changed.length ? r.changed.join(', ') : 'those networks') + ' now go to your new wallet. You\'ll see them arrive in Trust Wallet. Keep your paper somewhere safe, with important documents.', ok: 'OK', cancel: false }); });
+        });
+      }).catch(fail);
+  }
+
   /* ---------- clicks ---------- */
   app.addEventListener('click', function (e) {
     var b = e.target.closest('button, tr[data-open], a#ldl'); if (!b) return;
     if (b.id === 'ldl') { e.preventDefault(); location.href = 'api/ledger.csv?from=' + encodeURIComponent($('#lf').value) + '&to=' + encodeURIComponent($('#lt').value); return; }
-    if (b.dataset.view) { view = b.dataset.view; return load().catch(fail); }
+    if (b.dataset.view) { wipeMaker(); view = b.dataset.view; return load().catch(fail); }
+    if (b.dataset.mk) { e.preventDefault(); return makerClick(b.dataset.mk); }
     if (b.dataset.filter) { filter = b.dataset.filter; return load().catch(fail); }
     if (b.dataset.open) return openOrder(b.dataset.open);
     if (b.dataset.test) return api('POST', 'test-order', { amount: 1, item: 'Test checkout' }).then(function (o) { window.open(o.checkout_url, '_blank', 'noopener'); }).catch(fail);

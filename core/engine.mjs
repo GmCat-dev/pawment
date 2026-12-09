@@ -97,7 +97,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     : spec?.view_key ? { address: String(spec.address || '').trim(), view_key: String(spec.view_key).trim() }   // Monero: primary address + private view key
     : { address: String(spec?.address || '').trim() });
   /** Change the receiving wallet. New orders use it at once; orders already waiting keep their address and are still watched. */
-  async function setWallet(chain, spec, { by = 'admin' } = {}) {
+  async function setWallet(chain, spec, { by = 'admin', quiet = false } = {}) {
     const p = previewWallet(chain, spec);
     const w = chains[chain].wallet(cleanSpec(spec));
     const old = one('SELECT * FROM wallets WHERE chain = ? AND active = 1', chain);
@@ -109,10 +109,24 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
       if (old) run("UPDATE addresses SET state = 'retired' WHERE wallet_id = ? AND state = 'free'", old.id);
     });
     note('wallet', { chain, kind: w.kind, first: p.first_addresses[0], by });
-    await alert(`URGENT: ${S().name} receiving wallet for ${chains[chain].name} was ${old ? 'changed' : 'set'}`,
+    if (!quiet) await alert(`URGENT: ${S().name} receiving wallet for ${chains[chain].name} was ${old ? 'changed' : 'set'}`,
       `The ${chains[chain].name} receiving wallet was ${old ? 'changed' : 'set'} (${w.label}).\nFirst address: ${p.first_addresses[0]}\n\n` +
       `If you did not do this, change it back at once in the admin page: new payments would go to this wallet.`).catch((e) => log('alert failed: ' + e.message));
     return { ...p, changed: true };
+  }
+
+  /** One 0x address for the whole Ethereum family at once (the "Make me a new wallet" page). One alert email, not one per network. */
+  const EVM_FAMILY = ['eth', 'base', 'bsc', 'polygon'];
+  async function setEvmFamily(address, { by = 'admin' } = {}) {
+    const list = EVM_FAMILY.filter((c) => chains[c]);
+    if (!list.length) throw new PayError('bad_chain', 'No Ethereum-family networks are switched on.');
+    for (const c of list) previewWallet(c, { address });   // check every one before changing any
+    const done = [];
+    for (const c of list) { const r = await setWallet(c, { address }, { by, quiet: true }); if (r.changed) done.push(chains[c].name); }
+    if (done.length) await alert(`URGENT: ${S().name} receiving wallet for ${done.join(', ')} was changed`,
+      `The receiving wallet for ${done.join(', ')} was set to a NEW wallet made on the admin page.\nAddress: ${address}\n\n` +
+      `If you did not do this, change it back at once in the admin page: new payments would go to this wallet.`).catch((e) => log('alert failed: ' + e.message));
+    return { chains: list, changed: done, address };
   }
 
   // ---------------------------------------------------------------- orders
@@ -760,6 +774,6 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     return { chain: q.chain, address: q.address, unit: q.unit, amount: left.toString(), decimals: q.decimals, coin: q.coin };
   }
 
-  return { prune, walletTarget, createOrder, publicView, siteView, quote, claim, requestRefund, sweep, evaluate, previewWallet, setWallet, activeWallet,
+  return { prune, walletTarget, setEvmFamily, createOrder, publicView, siteView, quote, claim, requestRefund, sweep, evaluate, previewWallet, setWallet, activeWallet,
     adminOrders, adminOrder, adminAction, toCheck, ledger, overview, health, db };
 }

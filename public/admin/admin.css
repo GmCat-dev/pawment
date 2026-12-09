@@ -69,3 +69,16 @@ input, textarea, select { max-width: 100%; }
 /* live demo mode */
 .demo-bar { background: #fff3c4; color: #4a3b00; text-align: center; padding: 8px 16px; font-size: 14px; line-height: 1.4; }
 .demo-bar a { color: inherit; font-weight: 600; }
+
+/* "Make me a new wallet" */
+.paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 12px 0; }
+.path { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; font-weight: 400; border: 2px solid var(--line); border-radius: 16px; padding: 20px; }
+.path:hover { border-color: var(--accent); } .path h2 { font-size: 19px; }
+.path .tag { align-self: flex-start; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--soft); color: var(--accent); margin-bottom: 8px; }
+.steps { display: flex; gap: 6px; margin: 8px 0 14px; flex-wrap: wrap; } .steps span { font-size: 12.5px; padding: 3px 10px; border-radius: 99px; background: var(--soft); color: var(--muted); } .steps span.on { background: var(--accent); color: var(--accent-ink, #fff); }
+.words { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 12px 0; }
+.words div { border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-family: ui-monospace, monospace; font-size: 16px; background: var(--bg); } .words i { color: var(--muted); font-style: normal; font-size: 12px; margin-right: 6px; }
+.hide .words div { filter: blur(8px); user-select: none; }
+ul.check { padding-left: 0; list-style: none; } ul.check li { padding: 6px 0 6px 30px; position: relative; } ul.check li::before { content: "✎"; position: absolute; left: 4px; color: var(--accent); }
+.chk input { width: 100%; }
+.bigaddr { font-size: 18px; overflow-wrap: anywhere; } .bigaddr code { font-size: 18px; font-weight: 800; } .bigaddr code.mid { font-weight: 400; }
