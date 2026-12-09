@@ -117,7 +117,7 @@ function page(res, rel) {
 }
 function message(res, status, title, text) {
   res.writeHead(status, { ...HEADERS, 'content-type': 'text/html; charset=utf-8' });
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Pawment demo</title><link rel="stylesheet" href="/intro.css"></head>` +
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Pawment demo</title><link rel="stylesheet" href="/intro.css?v=2"><script src="/theme-head.js?v=1"></script></head>` +
     `<body><main class="wrap narrow"><h1>${title}</h1><p>${text}</p><p><a class="btn" href="/start">Start a fresh demo</a> <a class="btn-soft" href="/">About Pawment</a></p></main></body></html>`);
 }
 
