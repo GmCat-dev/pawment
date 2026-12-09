@@ -116,14 +116,15 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
   }
 
   /** A wallet made on the admin page ("Make me a new wallet"): one 0x address for the whole Ethereum family, plus the
-   *  Bitcoin / Litecoin / Cardano account PUBLIC keys from the same words. Every part is checked before any is changed; one alert email. */
+   *  Bitcoin / Litecoin / Cardano account PUBLIC keys and the TRON address from the same words. Every part is checked before any is changed; one alert email. */
   const EVM_FAMILY = ['eth', 'base', 'bsc', 'polygon'];
-  async function setNewWallet({ evm, btc, ltc, cardano } = {}, { by = 'admin' } = {}) {
+  async function setNewWallet({ evm, btc, ltc, cardano, trx } = {}, { by = 'admin' } = {}) {
     const plan = [];
     if (evm) for (const c of EVM_FAMILY) if (chains[c]) plan.push([c, { address: evm }]);
     if (btc && chains.btc) plan.push(['btc', { account_key: btc }]);
     if (ltc && chains.ltc) plan.push(['ltc', { account_key: ltc }]);
     if (cardano && chains.cardano) plan.push(['cardano', { account_key: cardano }]);
+    if (trx && chains.trx) plan.push(['trx', { address: trx }]);
     if (!plan.length) throw new PayError('bad_chain', 'None of these networks are switched on.');
     for (const [c, spec] of plan) {
       const p = previewWallet(c, spec);
@@ -134,7 +135,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     if (done.length) await alert(`URGENT: ${S().name} receiving wallet for ${done.join(', ')} was changed`,
       `The receiving wallet for ${done.join(', ')} was set to a NEW wallet made on the admin page.\n` + (evm ? `Ethereum-family address: ${evm}\n` : '') +
       (btc && chains.btc ? `Bitcoin first address: ${chains.btc.wallet({ account_key: btc }).address(0)}\n` : '') + (ltc && chains.ltc ? `Litecoin first address: ${chains.ltc.wallet({ account_key: ltc }).address(0)}\n` : '') +
-      (cardano && chains.cardano ? `Cardano first address: ${chains.cardano.wallet({ account_key: cardano }).address(0)}\n` : '') +
+      (cardano && chains.cardano ? `Cardano first address: ${chains.cardano.wallet({ account_key: cardano }).address(0)}\n` : '') + (trx && chains.trx ? `TRON address: ${trx}\n` : '') +
       `\nIf you did not do this, change it back at once in the admin page: new payments would go to this wallet.`).catch((e) => log('alert failed: ' + e.message));
     return { chains: plan.map((x) => x[0]), changed: done };
   }

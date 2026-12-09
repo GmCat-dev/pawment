@@ -120,3 +120,12 @@ test('Cardano: first address made in the browser = Trust Wallet\'s = Pay server\
       assert.equal(await W.cardanoFirst(w, network !== 'mainnet'), ada.wallet({ account_key: await W.cardanoAccount(w) }).address(0)); }
   }
 });
+
+test('TRON: Trust Wallet\'s key examples, the standard test phrase, and Pay\'s own TRON check accepts it', async () => {
+  assert.equal(await W._tronFromKey(0x2d8f68944bdbfbc0769542fba8fc2d2a3de67393334471624364c7006da2aa54n), 'TJRyWwFs9wTFGZg3JbrVriFbNfCug5tDeC');   // wallet-core tests/chains/Tron/AddressTests.cpp
+  assert.equal(await W._tronFromKey(0xBE88DF1D0BF30A923CB39C3BB953178BAAF3726E8D3CE81E7C8462E046E0D835n), 'THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3');
+  assert.equal(await W.tronAddress(words('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about')), 'TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH');
+  const { createTronChain } = await import('../chains/tron.mjs');
+  const trx = createTronChain({ fetchImpl: async () => { throw new Error('offline'); }, log: () => {} });
+  const a = (await W.newWallet()).trx; assert.equal(trx.wallet({ address: a }).address(0), a);
+});

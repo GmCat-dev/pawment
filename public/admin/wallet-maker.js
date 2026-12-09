@@ -1,7 +1,8 @@
-/* "Make me a new wallet": Ethereum family (Ethereum, Base, BNB Smart Chain, Polygon) + Bitcoin + Litecoin + Cardano.
+/* "Make me a new wallet": Ethereum family (Ethereum, Base, BNB Smart Chain, Polygon) + Bitcoin + Litecoin + Cardano + TRON.
    Runs ONLY in the owner's browser: 12 recovery words (BIP39) from the browser's own random numbers, then the first
    address on Trust Wallet's / MetaMask's path m/44'/60'/0'/0/0, and Bitcoin / Litecoin account PUBLIC keys on
-   m/84'/0'/0' and m/84'/2'/0' (zpub, like Trust Wallet), and the Cardano account PUBLIC key on m/1852'/1815'/0' (Icarus). The words and private keys never leave this page; the server
+   m/84'/0'/0' and m/84'/2'/0' (zpub, like Trust Wallet), and the Cardano account PUBLIC key on m/1852'/1815'/0' (Icarus), and the TRON
+   address on m/44'/195'/0'/0/0. The words and private keys never leave this page; the server
    only ever gets the 0x address and the public keys. No outside libraries: Web Crypto (random, SHA-256, PBKDF2, HMAC-SHA512) + BigInt maths. */
 (function (root) {
   'use strict';
@@ -252,18 +253,25 @@
         return bech32Long(testnet ? 'addr_test' : 'addr', cat(new Uint8Array([testnet ? 0x00 : 0x01]), pay, stake)); });
   }
 
+  // ---- TRON (Trust Wallet: m/44'/195'/0'/0/0): 0x41 + last 20 bytes of keccak(public key), Base58Check
+  function tronFromKey(k) { var pt = mulG(k); return b58check(cat(new Uint8Array([0x41]), keccak256(cat(bytes32(pt[0]), bytes32(pt[1]))).slice(-20))); }
+  function tronAddress(words) {
+    var H = 0x80000000;
+    return master(words).then(function (m) { return walk(m, [44 + H, 195 + H, 0 + H, 0, 0]); }).then(function (n) { var k = n.k; n.k = 0n; n.c.fill(0); return tronFromKey(k); });
+  }
+
   /** everything a new wallet hands to the server: only public keys and addresses */
   function publicParts(words, testnet) {
-    return Promise.all([evmAddress(words, 0), segwitAccount(words, 'btc', testnet), segwitAccount(words, 'ltc', testnet), cardanoAccount(words)])
-      .then(function (r) { return { evm: r[0], btc: r[1], ltc: r[2], cardano: r[3] }; });
+    return Promise.all([evmAddress(words, 0), segwitAccount(words, 'btc', testnet), segwitAccount(words, 'ltc', testnet), cardanoAccount(words), tronAddress(words)])
+      .then(function (r) { return { evm: r[0], btc: r[1], ltc: r[2], cardano: r[3], trx: r[4] }; });
   }
 
   root.PayWalletMaker = {
     /** a brand-new wallet: { words: [12], address: '0x…' } */
     newWallet: function (opts) {
       var ent = root.crypto.getRandomValues(new Uint8Array(16)), testnet = Boolean(opts && opts.testnet);
-      return entropyToWords(ent).then(function (words) { ent.fill(0); return publicParts(words, testnet).then(function (pp) { return { words: words, address: pp.evm, btc: pp.btc, ltc: pp.ltc, cardano: pp.cardano }; }); });
+      return entropyToWords(ent).then(function (words) { ent.fill(0); return publicParts(words, testnet).then(function (pp) { return { words: words, address: pp.evm, btc: pp.btc, ltc: pp.ltc, cardano: pp.cardano, trx: pp.trx }; }); });
     },
-    evmAddress: evmAddress, segwitAccount: segwitAccount, cardanoAccount: cardanoAccount, cardanoFirst: cardanoFirst, publicParts: publicParts, _ripemd160: ripemd160, wordsOk: wordsOk, _entropyToWords: entropyToWords, isWord: function (w) { return WORDS.indexOf(w) >= 0; }, wordCount: WORDS.length
+    evmAddress: evmAddress, segwitAccount: segwitAccount, cardanoAccount: cardanoAccount, cardanoFirst: cardanoFirst, tronAddress: tronAddress, _tronFromKey: tronFromKey, publicParts: publicParts, _ripemd160: ripemd160, wordsOk: wordsOk, _entropyToWords: entropyToWords, isWord: function (w) { return WORDS.indexOf(w) >= 0; }, wordCount: WORDS.length
   };
 })(typeof window !== 'undefined' ? window : globalThis);
