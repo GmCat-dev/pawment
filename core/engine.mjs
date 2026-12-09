@@ -115,19 +115,28 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     return { ...p, changed: true };
   }
 
-  /** One 0x address for the whole Ethereum family at once (the "Make me a new wallet" page). One alert email, not one per network. */
+  /** A wallet made on the admin page ("Make me a new wallet"): one 0x address for the whole Ethereum family, plus the
+   *  Bitcoin / Litecoin account PUBLIC keys from the same words. Every part is checked before any is changed; one alert email. */
   const EVM_FAMILY = ['eth', 'base', 'bsc', 'polygon'];
-  async function setEvmFamily(address, { by = 'admin' } = {}) {
-    const list = EVM_FAMILY.filter((c) => chains[c]);
-    if (!list.length) throw new PayError('bad_chain', 'No Ethereum-family networks are switched on.');
-    for (const c of list) previewWallet(c, { address });   // check every one before changing any
+  async function setNewWallet({ evm, btc, ltc } = {}, { by = 'admin' } = {}) {
+    const plan = [];
+    if (evm) for (const c of EVM_FAMILY) if (chains[c]) plan.push([c, { address: evm }]);
+    if (btc && chains.btc) plan.push(['btc', { account_key: btc }]);
+    if (ltc && chains.ltc) plan.push(['ltc', { account_key: ltc }]);
+    if (!plan.length) throw new PayError('bad_chain', 'None of these networks are switched on.');
+    for (const [c, spec] of plan) {
+      const p = previewWallet(c, spec);
+      if (spec.account_key && p.kind !== 'account') throw new PayError('bad_wallet', 'The ' + chains[c].name + ' key is not an account key.');
+    }
     const done = [];
-    for (const c of list) { const r = await setWallet(c, { address }, { by, quiet: true }); if (r.changed) done.push(chains[c].name); }
+    for (const [c, spec] of plan) { const r = await setWallet(c, spec, { by, quiet: true }); if (r.changed) done.push(chains[c].name); }
     if (done.length) await alert(`URGENT: ${S().name} receiving wallet for ${done.join(', ')} was changed`,
-      `The receiving wallet for ${done.join(', ')} was set to a NEW wallet made on the admin page.\nAddress: ${address}\n\n` +
-      `If you did not do this, change it back at once in the admin page: new payments would go to this wallet.`).catch((e) => log('alert failed: ' + e.message));
-    return { chains: list, changed: done, address };
+      `The receiving wallet for ${done.join(', ')} was set to a NEW wallet made on the admin page.\n` + (evm ? `Ethereum-family address: ${evm}\n` : '') +
+      (btc && chains.btc ? `Bitcoin first address: ${chains.btc.wallet({ account_key: btc }).address(0)}\n` : '') + (ltc && chains.ltc ? `Litecoin first address: ${chains.ltc.wallet({ account_key: ltc }).address(0)}\n` : '') +
+      `\nIf you did not do this, change it back at once in the admin page: new payments would go to this wallet.`).catch((e) => log('alert failed: ' + e.message));
+    return { chains: plan.map((x) => x[0]), changed: done };
   }
+  const setEvmFamily = (address, opts) => setNewWallet({ evm: address }, opts);
 
   // ---------------------------------------------------------------- orders
   /** A site asks for a payment. Prices are in US dollars. */
@@ -774,6 +783,6 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     return { chain: q.chain, address: q.address, unit: q.unit, amount: left.toString(), decimals: q.decimals, coin: q.coin };
   }
 
-  return { prune, walletTarget, setEvmFamily, createOrder, publicView, siteView, quote, claim, requestRefund, sweep, evaluate, previewWallet, setWallet, activeWallet,
+  return { prune, walletTarget, setEvmFamily, setNewWallet, createOrder, publicView, siteView, quote, claim, requestRefund, sweep, evaluate, previewWallet, setWallet, activeWallet,
     adminOrders, adminOrder, adminAction, toCheck, ledger, overview, health, db };
 }

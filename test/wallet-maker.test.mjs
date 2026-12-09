@@ -54,3 +54,45 @@ test('server: one address set for the whole Ethereum family, one alert, bad inpu
   await assert.rejects(engine.setEvmFamily('0x9858EfFD232B4033E47d90003D41EC34EcaEda95'));   // checksum typo: refused before anything changes
   assert.equal(engine.activeWallet('eth').impl.address(0).toLowerCase(), addr.toLowerCase());
 });
+
+test('Bitcoin + Litecoin: official BIP84 vector, and Pay\'s own server code makes the same addresses', async () => {
+  const w = words('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+  const hex = (b) => Buffer.from(b).toString('hex');
+  assert.equal(hex(W._ripemd160(new Uint8Array(0))), '9c1185a5c5e9fc54612808977ee8f548b2258d31');
+  assert.equal(hex(W._ripemd160(new TextEncoder().encode('abc'))), '8eb208f7e05d987a9b044a8e98c6b087f15a0bfc');
+  const btc = await W.segwitAccount(w, 'btc');
+  assert.equal(btc.account_key, 'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs');   // BIP84 spec
+  assert.equal(btc.first, 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
+  const ltc = await W.segwitAccount(w, 'ltc');
+  assert.equal(ltc.first, 'ltc1qjmxnz78nmc8nq77wuxh25n2es7rzm5c2rkk4wh');
+  const { createUtxoChain } = await import('../chains/utxo.mjs');
+  for (const [id, a] of [['BTC', btc], ['LTC', ltc]]) {
+    const wl = createUtxoChain(id, { pool: { close() {} } }).wallet({ account_key: a.account_key });
+    assert.equal(wl.kind, 'account'); assert.equal(wl.address(0), a.first);
+  }
+  const t = await W.segwitAccount(w, 'btc', true); assert.match(t.account_key, /^vpub/); assert.match(t.first, /^tb1q/);   // demo / test networks
+  const nw = await W.newWallet(); assert.match(nw.btc.account_key, /^zpub/); assert.match(nw.ltc.first, /^ltc1q/);
+  assert.ok(!JSON.stringify({ btc: nw.btc, ltc: nw.ltc }).includes(nw.words[0] + ' '));   // only public parts
+});
+
+test('server: new wallet sets Ethereum family + Bitcoin + Litecoin with one alert; a private key is refused first', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createEngine } = await import('../core/engine.mjs');
+  const { validate } = await import('../core/settings.mjs');
+  const { createEvmChain } = await import('../chains/evm.mjs');
+  const { createUtxoChain } = await import('../chains/utxo.mjs');
+  const off = async () => { throw new Error('offline'); };
+  const chains = { eth: createEvmChain('eth', { fetchImpl: off, log: () => {} }), btc: createUtxoChain('BTC', { pool: { close() {} } }), ltc: createUtxoChain('LTC', { pool: { close() {} } }) };
+  const s = validate({ public_url: 'https://pay.test', coins: [{ id: 'ETH', chain: 'eth', unit: 'wei', decimals: 18, kind: 'native', price: { feeds: [] } }], sites: { shop: {} } });
+  const alerts = [];
+  const engine = createEngine({ db: new DatabaseSync(':memory:'), settings: () => s, chains, prices: { get: () => null }, siteSecret: () => null,
+    post: async () => ({ status: 200 }), alert: async (subj) => alerts.push(subj), log: () => {} });
+  const w = words('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+  const pp = await W.publicParts(w);
+  await assert.rejects(engine.setNewWallet({ evm: pp.evm, btc: 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi' }));
+  assert.equal(engine.activeWallet('eth'), null);   // nothing changed
+  const r = await engine.setNewWallet({ evm: pp.evm, btc: pp.btc.account_key, ltc: pp.ltc.account_key });
+  assert.deepEqual(r.chains, ['eth', 'btc', 'ltc']); assert.equal(alerts.length, 1);
+  assert.equal(engine.activeWallet('btc').impl.address(0), 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
+  assert.equal(engine.activeWallet('ltc').impl.address(0), 'ltc1qjmxnz78nmc8nq77wuxh25n2es7rzm5c2rkk4wh');
+});

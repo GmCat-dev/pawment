@@ -82,3 +82,4 @@ input, textarea, select { max-width: 100%; }
 ul.check { padding-left: 0; list-style: none; } ul.check li { padding: 6px 0 6px 30px; position: relative; } ul.check li::before { content: "✎"; position: absolute; left: 4px; color: var(--accent); }
 .chk input { width: 100%; }
 .bigaddr { font-size: 18px; overflow-wrap: anywhere; } .bigaddr code { font-size: 18px; font-weight: 800; } .bigaddr code.mid { font-weight: 400; }
+.addr td { vertical-align: middle; } .addr .bigaddr code { font-size: 15px; }
