@@ -52,9 +52,12 @@
   function qrSvg(text) {
     if (!window.qrcode) return '';
     var qr = window.qrcode(0, 'M'); qr.addData(text); qr.make();
-    var n = qr.getModuleCount(), q = 4, d = '';
-    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (qr.isDark(r, c)) d += 'M' + (c + q) + ',' + (r + q) + 'h1v1h-1z';
-    return '<svg class="qr" viewBox="0 0 ' + (n + 2 * q) + ' ' + (n + 2 * q) + '" role="img" aria-label="QR code with the address and amount"><rect width="100%" height="100%" fill="#fff"/><path d="' + d + '" fill="#1d1430"/></svg>';
+    /* a real picture with its own white + black: browser night modes repaint SVG and CSS colors, which made the code dark on dark */
+    var c = document.createElement('canvas'), x = c.getContext('2d'), n = qr.getModuleCount(), m = 4, z = 8;
+    c.width = c.height = (n + 2 * m) * z;
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000000';
+    for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (qr.isDark(r, k)) x.fillRect((k + m) * z, (r + m) * z, z, z);
+    return '<img class="qr" alt="QR code with the address and amount" src="' + c.toDataURL('image/png') + '">';
   }
 
   /* ---------- brand ---------- */

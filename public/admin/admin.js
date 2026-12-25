@@ -35,9 +35,12 @@
   function qr(text) {
     if (!window.qrcode) return '';
     var q = window.qrcode(0, 'M'); q.addData(text); q.make();
-    var n = q.getModuleCount(), m = 4, p = '';
-    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) p += 'M' + (c + m) + ',' + (r + m) + 'h1v1h-1z';
-    return '<svg class="qr" viewBox="0 0 ' + (n + 2 * m) + ' ' + (n + 2 * m) + '"><rect width="100%" height="100%" fill="#fff"/><path d="' + p + '" fill="#111"/></svg>';
+    /* a real picture with its own white + black: browser night modes repaint SVG and CSS colors, which made the code dark on dark */
+    var c = document.createElement('canvas'), x = c.getContext('2d'), n = q.getModuleCount(), m = 4, z = 8;
+    c.width = c.height = (n + 2 * m) * z;
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000000';
+    for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + m) * z, (r + m) * z, z, z);
+    return '<img class="qr" alt="QR code" src="' + c.toDataURL('image/png') + '">';
   }
   function explorer(p) { return /^https:\/\//.test(p.explorer || '') ? p.explorer : '#'; }
   function coinOf(unit) { return (last.settings.coins.find(function (c) { return c.unit === unit; }) || { id: unit === 'lovelace' ? 'ADA' : 'token', symbol: unit === 'lovelace' ? 'ADA' : 'token', decimals: unit === 'lovelace' ? 6 : 0 }); }
