@@ -342,3 +342,79 @@ test('Base: a server that can not answer balances at past blocks falls back to r
   f.st.tip += 200; await e.sweep();
   assert.equal(e.publicView(o.id).status, 'paid');
 });
+
+// ---- a quiet week on Base, then a new order (found in a real $1 test, 2026-12-24): the reader went back over the whole
+// quiet time (3.5 million blocks) in one sweep, and every other coin's payments waited behind it.
+function quietRig() {
+  const { f, tick } = baseRig();
+  const seen = { logs: 0 };
+  // like the real free servers: only short ranges are answered
+  const fetchImpl = async (url, init) => {
+    const { method, params } = JSON.parse(init.body);
+    if (method === 'eth_getLogs') {
+      seen.logs++;
+      if (seen.logs > 5000) throw new Error('too many questions');
+      if (Number(params[0].toBlock) - Number(params[0].fromBlock) + 1 > 50) return { status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'eth_getLogs is limited to 0 - 50 blocks range' } }) };
+    }
+    return f.fetchImpl(url, init);
+  };
+  let clock = 1_800_000_000;
+  const s = validate({ coins: [
+    { id: 'ETHbase', chain: 'base', unit: 'wei', decimals: 18, kind: 'native', price: { feeds: [] } },
+    { id: 'USDCbase', chain: 'base', unit: tokenUnit(USDC), decimals: 6, kind: 'stable', price: { fixed: 1 } },
+  ], sites: { shop: {} } });
+  const db = new DatabaseSync(':memory:');
+  const mk = () => createEngine({ db, settings: () => s, chains: { base: createEvmChain('base', { tokens: () => [{ contract: USDC }], fetchImpl, log: () => {} }) },
+    prices: { get: (id) => ({ usd: id === 'ETHbase' ? 3000 : 1, at: clock }) }, siteSecret: () => null, alert: async () => {}, now: () => clock, log: () => {} });
+  return { f, seen, mk, pass: (sec) => { clock += sec; f.st.tip += Math.round(sec / 0.2); } };
+}
+
+for (const coin of ['ETHbase', 'USDCbase']) test(`Base: ${coin} after nine quiet days is counted in a couple of sweeps, without reading the quiet time`, async () => {
+  const { f, seen, mk, pass } = quietRig();
+  const e = mk();
+  await e.setWallet('base', { address: SHOP });
+  const old = e.createOrder('shop', { amount: 2 });
+  await e.sweep(); e.quote(old.id, 'ETHbase'); await e.sweep();
+  for (let d = 0; d < 9; d++) { pass(86400); await e.sweep(); }   // days pass; after a week the address is not watched any more
+  pass(30); await e.sweep(); pass(30); await e.sweep();
+  f.sendCoin(777n); f.st.tip += 10;                               // the owner's own money arrives meanwhile
+  pass(30); await e.sweep();
+  seen.logs = 0;
+  const o = e.createOrder('shop', { amount: 1 });
+  const q = e.quote(o.id, coin).quote;
+  pass(20);
+  if (coin === 'ETHbase') f.sendCoin(q.units); else f.sendUsdc(q.units);
+  pass(5); await e.sweep();
+  assert.equal(e.publicView(o.id).payments.length, 1, 'payment found in the first sweep');
+  assert.ok(seen.logs <= 125, 'token questions in that sweep: ' + seen.logs);
+  pass(30); await e.sweep();
+  assert.equal(e.publicView(o.id).status, 'paid');
+});
+
+test('Base: after a day of downtime no sweep asks more than its share, and the payment is still found', async () => {
+  const { f, seen, mk, pass } = quietRig();
+  const e1 = mk();
+  await e1.setWallet('base', { address: SHOP });
+  const o = e1.createOrder('shop', { amount: 1 });
+  await e1.sweep(); const q = e1.quote(o.id, 'USDCbase').quote; await e1.sweep();
+  pass(3600); f.sendUsdc(q.units); pass(7200);                    // three hours down
+  const e2 = mk();
+  let sweeps = 0;
+  while (e2.publicView(o.id).status !== 'paid' && sweeps < 40) { seen.logs = 0; await e2.sweep(); sweeps++; assert.ok(seen.logs <= 125, 'questions: ' + seen.logs); f.st.tip += 150; }
+  assert.equal(e2.publicView(o.id).status, 'paid');
+});
+
+test('Base: a new order right after one very slow sweep still finds a payment made during it', async () => {
+  const { f, mk, pass } = quietRig();
+  const e = mk();
+  await e.setWallet('base', { address: SHOP });
+  const old = e.createOrder('shop', { amount: 2 });
+  await e.sweep(); e.quote(old.id, 'ETHbase'); await e.sweep();
+  for (let d = 0; d < 9; d++) { pass(86400); await e.sweep(); }
+  pass(30); await e.sweep();
+  const o = e.createOrder('shop', { amount: 1 });                 // another chain keeps the loop busy for 40 minutes
+  const q = e.quote(o.id, 'ETHbase').quote;
+  pass(60); f.sendCoin(q.units); pass(2400);
+  await e.sweep(); pass(30); await e.sweep();
+  assert.equal(e.publicView(o.id).status, 'paid');
+});

@@ -37,6 +37,7 @@ const SCAN_PER_SWEEP = 240;     // most blocks scanned for coin transfers in one
 const BISECT_CALLS = 300;       // most "balance at block N" questions per address per sweep while looking for where it changed
 const MEASURE_EVERY = 6 * 3600 * 1000;   // re-measure the chain's block time this often
 const LOOKBACK_SECONDS = 600;   // when an address is first watched (or after a restart), look this far back for token transfers
+const LOG_CALLS_PER_SWEEP = 120; // most token questions per address in one sweep (the rest next time), so one chain never holds up the others
 const COIN_LOOKBACK_SECONDS = 600;  // … and for coin transfers (the balance is asked at past blocks, so this is cheap)
 
 const hex = (n) => '0x' + BigInt(n).toString(16);
@@ -69,6 +70,9 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
   const call = async (m, params) => (await rpc(m, params)).result;
   const tokenList = () => tokens().map((t) => t.contract.toLowerCase());
   const state = new Map();   // address -> {logFrom, coinFrom, balance, balBlock}
+  // Which addresses this sweep and the one before asked about. An address nobody was watching (no open order) is not
+  // read back over the whole quiet time when a new order comes: that order is younger than the sweep before.
+  let sweepTip = null, lastTip = null, asked = new Set(), askedBefore = new Set();
   let logRange = LOG_RANGE, logRangeSince = 0;
   // seconds per block: measured from block timestamps (start value from the table above)
   let spb = p.blockSeconds, spbAt = 0;
@@ -126,13 +130,20 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
       return { kind: 'single', fingerprint: 'evm:' + a.toLowerCase(), address: () => a, label: 'one 0x address (orders told apart by exact amount)' };
     },
     checkAddress: (a) => checkEvmAddress(a),
-    async tip() { return Number(await call('eth_blockNumber', [])); },
+    async tip() {   // the engine asks this once at the start of each sweep
+      const t = Number(await call('eth_blockNumber', []));
+      lastTip = sweepTip; sweepTip = t; askedBefore = asked; asked = new Set();
+      return t;
+    },
     async incoming(addresses) {
       const tip = Number(await call('eth_blockNumber', []));
       await measure(tip);
       const rows = [];
       for (const address of [...new Set(addresses.map((a) => toChecksum(a)))]) {
         let st = state.get(address);
+        const from = Math.min(tip, lastTip ?? tip);   // the sweep before this one (long ago if that sweep was slow)
+        if (st && lastTip !== null && !askedBefore.has(address) && !asked.has(address) && st.logFrom < from - blocksFor(LOOKBACK_SECONDS)) st = null;   // watched again after a quiet time: start fresh
+        asked.add(address);
         if (st?.catchUp) {   // first sweep after a restart: look back over the downtime (tokens and coin: up to a day)
           st.catchUp = false;
           const day = tip - blocksFor(86400);
@@ -140,11 +151,11 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
           if (st.balBlock == null || st.balBlock < day || st.balBlock > tip || st.balance === null) { st.balance = null; st.balBlock = null; }
           if (st.fallback) st.coinFrom = Math.max(st.coinFrom, day);
         }
-        if (!st) { st = { logFrom: Math.max(0, tip - blocksFor(LOOKBACK_SECONDS)), coinFrom: tip + 1, balance: null, balBlock: null, fallback: false }; state.set(address, st); }
+        if (!st) { st = { logFrom: Math.max(0, from - blocksFor(LOOKBACK_SECONDS)), coinFrom: tip + 1, balance: null, balBlock: null, fallback: false }; state.set(address, st); }
         // tokens
         const list = tokenList();
         if (list.length) {
-          while (st.logFrom <= tip) {
+          for (let calls = LOG_CALLS_PER_SWEEP; st.logFrom <= tip && calls > 0; calls--) {
             const to = Math.min(tip, st.logFrom + logRange - 1);
             let logs;
             try {
@@ -164,7 +175,7 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
         // the coin itself: the balance at this block; if it moved since the last look, find the block(s) where
         const bal = await balAt(address, tip);
         if (st.balance === null) {   // first look (or after a long downtime): what arrived in the last minute counts too
-          st.balBlock = Math.max(0, tip - blocksFor(COIN_LOOKBACK_SECONDS));
+          st.balBlock = Math.max(0, from - blocksFor(COIN_LOOKBACK_SECONDS));
           try { st.balance = await balAt(address, st.balBlock); } catch { st.balance = bal; st.balBlock = tip; }
         }
         if (!st.fallback && bal !== st.balance) {
