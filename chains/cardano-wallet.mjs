@@ -49,7 +49,6 @@ export function createWalletPay({ network = 'mainnet', fetchJson, koios = KOIOS[
       if (!Array.isArray(utxos) || !utxos.length) throw Object.assign(new Error('Your wallet has no coins to pay with on this account.'), { code: 'empty' });
       if (utxos.length > MAX_UTXOS) throw Object.assign(new Error('Your wallet has too many separate coins to pay this way. Please use the QR code.'), { code: 'too_many' });
       const p = await protocol();
-      const tb = C.TransactionBuilder.new(config(p));
       const to = C.Address.from_bech32(address);
       let out, extra = 0n;
       if (unit === 'lovelace') out = C.TransactionOutput.new(to, C.Value.new(B(amount)));
@@ -61,20 +60,59 @@ export function createWalletPay({ network = 'mainnet', fetchJson, koios = KOIOS[
           .with_asset_and_min_required_coin_by_utxo_cost(ma, C.DataCost.new_coins_per_byte(B(p.coins_per_utxo_size))).build();
         extra = BigInt(out.amount().coin().to_str());
       }
-      tb.add_output(out);
-      const set = C.TransactionUnspentOutputs.new();
-      try { for (const h of utxos) set.add(C.TransactionUnspentOutput.from_hex(String(h))); } catch { throw Object.assign(new Error('Your wallet sent something we could not read.'), { code: 'bad_utxo' }); }
+      const coins = [], set = C.TransactionUnspentOutputs.new();
+      try { for (const h of utxos) { const u = C.TransactionUnspentOutput.from_hex(String(h)); coins.push(u); set.add(u); } } catch { throw Object.assign(new Error('Your wallet sent something we could not read.'), { code: 'bad_utxo' }); }
       let changeAddr;
       try { changeAddr = C.Address.from_hex(String(change)); } catch { throw Object.assign(new Error('Your wallet sent something we could not read.'), { code: 'bad_change' }); }
       if (changeAddr.network_id() !== (network === 'mainnet' ? 1 : 0)) throw Object.assign(new Error(network === 'mainnet' ? 'Your wallet is on a test network. Switch it to the main Cardano network.' : 'Your wallet is on the main network; this is a test checkout.'), { code: 'network' });
+      let slotOnce = null;   // asked once, and only when a payment can be built
+      const ttl = async () => B((slotOnce ??= tip?.slot ?? await pick(async () => Number((await fetchJson(koios + '/tip'))[0].abs_slot), async () => Number((await source.blockfrost('/blocks/latest')).slot))) + 3600);   // about an hour to sign
+      const burnt = (b) => BigInt(b.get_fee_if_set().to_str()) - BigInt(b.min_fee().to_str());   // a leftover too small to send back ends up in the fee
+      const SMALL = 10_000n;   // a leftover under 0.01 ADA is not worth another coin
+
+      // 1. The library's own choice of coins (largest first). When it also leaves room for the change, that is the payment.
+      let tb = C.TransactionBuilder.new(config(p)), spare = null;
+      tb.add_output(out);
       try {
         tb.add_inputs_from(set, C.CoinSelectionStrategyCIP2.LargestFirstMultiAsset);
-      } catch {
-        throw Object.assign(new Error('There isn\'t enough in this wallet for this payment and its network fee.'), { code: 'funds' });
+        tb.set_ttl_bignum(await ttl());
+        if (!tb.add_change_if_needed(changeAddr) && burnt(tb) > SMALL) { spare = tb; tb = null; }   // it works, but a leftover would be lost in the fee
+      } catch { tb = null; }
+
+      // 2. That choice looks only at what the payment needs. The coins that stay behind (the rest of a token, and the ADA
+      //    Cardano makes every coin carry) need room too, so when it comes up short we reach for more of the wallet's coins:
+      //    the ones holding the token first, then the others one at a time, plain ADA before coins that hold other tokens.
+      if (!tb) {
+        const big = (v) => BigInt(v.to_str());
+        const ada = (u) => big(u.output().amount().coin());
+        const plain = (u) => { const m = u.output().amount().multiasset(); return !m || m.len() === 0; };
+        const held = (u) => { if (unit === 'lovelace') return 0n; const m = u.output().amount().multiasset(); return m ? big(m.get_asset(C.ScriptHash.from_hex(unit.slice(0, 56)), C.AssetName.new(Buffer.from(unit.slice(56), 'hex')))) : 0n; };
+        const most = (f) => (x, y) => (f(y) > f(x) ? 1 : f(y) < f(x) ? -1 : 0);
+        const usable = coins.filter((u) => { try { C.TxInputsBuilder.new().add_regular_utxo(u); return true; } catch { return false; } });
+        const first = []; let got = 0n;
+        for (const u of usable.filter((u) => held(u) > 0n).sort(most(held))) { if (got >= BigInt(amount)) break; first.push(u); got += held(u); }
+        if (unit !== 'lovelace' && got < BigInt(amount)) throw Object.assign(new Error('This wallet doesn\'t hold enough of this coin for the payment.'), { code: 'funds' });
+        const rest = usable.filter((u) => !first.includes(u)).sort((x, y) => (plain(y) - plain(x)) || most(ada)(x, y));
+        const when = await ttl();
+        const attempt = (list) => {   // true: built with change back; false: built, a leftover went to the fee; null: these coins are not enough
+          const b = C.TransactionBuilder.new(config(p));
+          try { b.add_output(out); for (const u of list) b.add_regular_input(u.output().address(), u.input(), u.output().amount()); b.set_ttl_bignum(when); return { b, change: b.add_change_if_needed(changeAddr) }; } catch { return null; }
+        };
+        // the fewest coins that do it properly. A try can only work once the coins hold the payment's ADA and a fee, so the
+        // hopeless ones are skipped by plain sums (a wallet may hold hundreds of small coins).
+        const least = big(out.amount().coin()) + big(C.BigNum.from_str(String(p.min_fee_b)));
+        let sum = first.reduce((n, u) => n + ada(u), 0n);
+        for (let k = 0; k <= rest.length && !tb; k++) {
+          if (k) sum += ada(rest[k - 1]);
+          if (sum < least) continue;
+          const r = attempt([...first, ...rest.slice(0, k)]);
+          if (!r) continue;
+          if (r.change || burnt(r.b) <= SMALL) tb = r.b;
+          else if (!spare || burnt(r.b) < burnt(spare)) spare = r.b;
+        }
+        tb ??= spare;   // no coin left that could carry the leftover home: it goes to the fee, as before
+        if (!tb) throw Object.assign(new Error(unit === 'lovelace' ? 'There isn\'t enough in this wallet for this payment and its network fee.' : 'This wallet has the coin but not enough ADA to send it. Cardano needs a few ADA to travel with a token. Add a little ADA, then press Pay again.'), { code: 'funds' });
       }
-      const slot = tip?.slot ?? await pick(async () => Number((await fetchJson(koios + '/tip'))[0].abs_slot), async () => Number((await source.blockfrost('/blocks/latest')).slot));
-      tb.set_ttl_bignum(B(slot + 3600));   // about an hour to sign
-      try { tb.add_change_if_needed(changeAddr); } catch { throw Object.assign(new Error('There isn\'t enough in this wallet for this payment and its network fee.'), { code: 'funds' }); }
       const tx = tb.build_tx();
       const hash = C.FixedTransaction.from_hex(tx.to_hex()).transaction_hash().to_hex();
       const now = Date.now();
