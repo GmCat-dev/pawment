@@ -32,6 +32,15 @@ test('open site: robots allows only the public pages, sitemap lists them, llms.t
     assert.equal(r.status, 200);
     assert.match(t, /Allow: \/\$/); assert.match(t, /Disallow: \/\n/); assert.match(t, /Sitemap: https:\/\/pay\.example\.org\/sitemap\.xml/);
     assert.ok(!/Allow: \/o\//.test(t), 'checkout links are never opened to crawlers');
+    assert.match(t, /Allow: \/favicon\.ico\n/, 'the site icon may be fetched (wallets and search engines show it)');
+    assert.match(t, /Allow: \/assets\/favicon\.png\n/, 'and the icon file the pages name');
+    assert.deepEqual(t.split('\n').filter((l) => l.startsWith('Allow: /assets/')).filter((l) => !/favicon[\w.-]*\.png$/.test(l)), [], 'nothing else in assets is opened');
+    assert.ok(t.indexOf('Allow: /favicon.ico') < t.indexOf('Disallow: /\n'), 'the allow lines come before the closing rule');
+    // pages go out with "no-transform": a proxy in front must not add its own scripts to a payment page
+    for (const u of ['/', '/privacy', '/terms']) assert.equal((await fetch(base + u)).headers.get('cache-control'), 'no-store, no-transform', u + ' is never kept and never altered');
+    assert.equal((await fetch(base + '/o/ord_doesnotexist0000')).headers.get('cache-control'), 'no-store, no-transform', 'a checkout link too');
+    assert.equal((await fetch(base + '/api/pay/ord_doesnotexist0000')).headers.get('cache-control'), 'no-store, no-transform', 'and the answers of the buyer lookup');
+    assert.match((await fetch(base + '/assets/checkout.css')).headers.get('cache-control'), /^public, max-age=\d+$/, 'style files may still be kept by browsers');
     r = await fetch(base + '/sitemap.xml'); t = await r.text();
     assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /xml/);
     assert.deepEqual([...t.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), ['https://pay.example.org/', 'https://pay.example.org/privacy', 'https://pay.example.org/terms']);

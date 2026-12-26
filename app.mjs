@@ -7,7 +7,7 @@
 //   Owner:  /admin/api/…                     (Authorization: Bearer <admin key>)    used by the admin page (and any owner tool)
 //
 // Settings: PAY_SETTINGS (default ./settings.json). Secrets: PAY_DATA/secrets.json (made by `node cli.mjs init`).
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, extname, normalize } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { scryptSync, timingSafeEqual, randomBytes } from 'node:crypto';
@@ -146,8 +146,12 @@ export async function createApp(opt = {}) {
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'x-robots-tag': 'noindex, nofollow',   // checkout links are private; the home page and legal pages opt back in
     'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   };
+  // "no-transform" tells a proxy in front (Cloudflare, for one) to pass a page on exactly as written. Without it Cloudflare adds
+  // its own visit-counter script to every page; the rules above refuse to run it, and the browser writes a red line about that
+  // on each visit (2026-12-25).
+  const NO_STORE = 'no-store, no-transform';
   function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
-    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...SEC_HEADERS, ...extra });
+    res.writeHead(status, { 'content-type': type, 'cache-control': NO_STORE, ...SEC_HEADERS, ...extra });
     res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
   }
   async function readBody(req, max = 32768) {
@@ -240,7 +244,7 @@ export async function createApp(opt = {}) {
     const file = normalize(join(ROOT, 'public', rel));
     if (!file.startsWith(join(ROOT, 'public')) || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: 'not_found' });
     const type = TYPES[extname(file)] || 'application/octet-stream';
-    res.writeHead(200, { 'content-type': type, 'cache-control': rel.endsWith('.html') ? 'no-store' : rel.endsWith('.woff2') ? 'public, max-age=2592000' : 'public, max-age=300', ...SEC_HEADERS, ...extra });
+    res.writeHead(200, { 'content-type': type, 'cache-control': rel.endsWith('.html') ? NO_STORE : rel.endsWith('.woff2') ? 'public, max-age=2592000' : 'public, max-age=300', ...SEC_HEADERS, ...extra });
     res.end(readFileSync(file));
   }
   const csv = (rows) => {
@@ -275,7 +279,11 @@ export async function createApp(opt = {}) {
       const base = String(settings.public_url || '').replace(/\/$/, '');
       const plain = { 'x-robots-tag': open ? 'all' : 'noindex, nofollow', 'cache-control': 'public, max-age=3600' };
       if (p === '/robots.txt') {
-        return send(res, 200, open ? `User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\nDisallow: /\nSitemap: ${base}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8', plain);
+        // The site's own icon is open too: wallets and search engines show it beside the site's name, and some wallets take it from
+        // an outside icon service, not from here (2026-12-25: a wallet showed an empty picture next to the pay site). Nothing here
+        // should stand in such a service's way.
+        const icons = ['/favicon.ico', ...readdirSync(join(ROOT, 'public', 'assets')).filter((f) => /favicon[\w.-]*\.png$/.test(f)).sort().map((f) => '/assets/' + f)];
+        return send(res, 200, open ? `User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\n${icons.map((i) => `Allow: ${i}\n`).join('')}Disallow: /\nSitemap: ${base}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8', plain);
       }
       if (!open) return send(res, 404, { error: 'not_found' });
       if (p === '/sitemap.xml') {
