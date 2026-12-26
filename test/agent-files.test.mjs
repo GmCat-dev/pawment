@@ -38,8 +38,10 @@ test('open site: robots allows only the public pages, sitemap lists them, llms.t
     assert.ok(t.indexOf('Allow: /favicon.ico') < t.indexOf('Disallow: /\n'), 'the allow lines come before the closing rule');
     // pages go out with "no-transform": a proxy in front must not add its own scripts to a payment page
     for (const u of ['/', '/privacy', '/terms']) assert.equal((await fetch(base + u)).headers.get('cache-control'), 'no-store, no-transform', u + ' is never kept and never altered');
-    assert.equal((await fetch(base + '/o/ord_doesnotexist0000')).headers.get('cache-control'), 'no-store, no-transform', 'a checkout link too');
-    assert.equal((await fetch(base + '/api/pay/ord_doesnotexist0000')).headers.get('cache-control'), 'no-store, no-transform', 'and the answers of the buyer lookup');
+    { const r = await fetch(base + '/o/ord_doesnotexist2222');   // an id of the right shape: the checkout PAGE is served (it looks the order up itself)
+      assert.match(r.headers.get('content-type'), /text\/html/); assert.equal(r.headers.get('cache-control'), 'no-store, no-transform', 'a checkout page too'); }
+    assert.equal((await fetch(base + '/api/pay/ord_doesnotexist0000')).headers.get('cache-control'), 'no-store', 'data answers are never kept, and stay without no-transform so a proxy can still compress them');
+    assert.equal((await fetch(base + '/api/health')).headers.get('cache-control'), 'no-store', 'the health answer too');
     assert.match((await fetch(base + '/assets/checkout.css')).headers.get('cache-control'), /^public, max-age=\d+$/, 'style files may still be kept by browsers');
     r = await fetch(base + '/sitemap.xml'); t = await r.text();
     assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /xml/);

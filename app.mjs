@@ -148,10 +148,10 @@ export async function createApp(opt = {}) {
   };
   // "no-transform" tells a proxy in front (Cloudflare, for one) to pass a page on exactly as written. Without it Cloudflare adds
   // its own visit-counter script to every page; the rules above refuse to run it, and the browser writes a red line about that
-  // on each visit (2026-12-25).
-  const NO_STORE = 'no-store, no-transform';
+  // on each visit (2026-12-25). Only PAGES say it: with it on data answers too, the proxy would also stop compressing them.
+  const PAGE_NO_STORE = 'no-store, no-transform';
   function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
-    res.writeHead(status, { 'content-type': type, 'cache-control': NO_STORE, ...SEC_HEADERS, ...extra });
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...SEC_HEADERS, ...extra });
     res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
   }
   async function readBody(req, max = 32768) {
@@ -244,7 +244,7 @@ export async function createApp(opt = {}) {
     const file = normalize(join(ROOT, 'public', rel));
     if (!file.startsWith(join(ROOT, 'public')) || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: 'not_found' });
     const type = TYPES[extname(file)] || 'application/octet-stream';
-    res.writeHead(200, { 'content-type': type, 'cache-control': rel.endsWith('.html') ? NO_STORE : rel.endsWith('.woff2') ? 'public, max-age=2592000' : 'public, max-age=300', ...SEC_HEADERS, ...extra });
+    res.writeHead(200, { 'content-type': type, 'cache-control': rel.endsWith('.html') ? PAGE_NO_STORE : rel.endsWith('.woff2') ? 'public, max-age=2592000' : 'public, max-age=300', ...SEC_HEADERS, ...extra });
     res.end(readFileSync(file));
   }
   const csv = (rows) => {
