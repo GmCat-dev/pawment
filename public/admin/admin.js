@@ -219,14 +219,16 @@
   function sitesView(sites) {
     var ids = Object.keys(sites);
     return '<div class="card"><h2>Sites</h2><p class="muted small">Each website that takes payments gets its own API key (to create orders) and webhook secret (to check the signed "paid" messages). Keys are shown once.</p>' +
-      (ids.length ? '<div class="scroll"><table><tr><th>Id</th><th>Name</th><th>Paid message goes to</th><th>Back link</th><th></th></tr>' + ids.map(function (id) {
+      (ids.length ? '<div class="scroll"><table><tr><th>Id</th><th>Name</th><th>Paid message goes to</th><th>Back link</th><th>"See what you\'re paying for" link</th><th></th></tr>' + ids.map(function (id) {
         var s = sites[id];
-        return '<tr data-site="' + esc(id) + '"><td><code>' + esc(id) + '</code></td><td>' + esc(s.name || '') + '</td><td class="small">' + esc(s.notify_url || '(none: per order)') + '</td><td class="small">' + esc(s.return_url || '') + '</td>' +
+        return '<tr data-site="' + esc(id) + '"><td><code>' + esc(id) + '</code></td><td>' + esc(s.name || '') + '</td><td class="small">' + esc(s.notify_url || '(none: per order)') + '</td><td class="small">' + esc(s.return_url || '') + '</td><td class="small">' + esc(s.view_url || (s.view_same_as_return ? 'same as the back link' : '(only when an order gives one)')) + '</td>' +
           '<td><button data-site-act="keys">' + (s.has_keys ? 'New keys' : 'Make keys') + '</button> <button class="danger" data-site-act="remove">Remove</button></td></tr>';
       }).join('') + '</table></div>' : '<p class="muted">No sites yet.</p>') +
       '<h3>Add a site</h3><div class="grid"><label><span class="muted small">Id (lowercase, e.g. tinyada)</span><input id="sid" maxlength="30"></label><label><span class="muted small">Name shown to buyers</span><input id="sname" maxlength="60"></label>' +
-      '<label><span class="muted small">"Paid" messages go to (https://…)</span><input id="snotify"></label><label><span class="muted small">"Back to site" link (optional)</span><input id="sreturn"></label></div><button class="primary" data-site-add="1">Add site</button></div>' +
-      '<div class="card"><h2>For developers</h2><pre class="mono small">POST /api/orders   Authorization: Bearer &lt;API key&gt;\n{ "amount": "5.00", "currency": "USD", "item": "Plus, 1 month", "ref": "user-123",\n  "notify_url": "https://your-site/paid", "return_url": "https://your-site/thanks" }\n→ { "id": "ord_…", "checkout_url": "…/o/ord_…" }\n\n' +
+      '<label><span class="muted small">"Paid" messages go to (https://…)</span><input id="snotify"></label><label><span class="muted small">"Back to site" link, for after paying (optional)</span><input id="sreturn"></label>' +
+      '<label><span class="muted small">"See what you\'re paying for" link, safe to open before paying (optional)</span><input id="sview"></label>' +
+      '<label><input type="checkbox" id="sviewsame"> <span class="muted small">The back link shows no thank-you, so use it for "See what you\'re paying for" too</span></label></div><button class="primary" data-site-add="1">Add site</button></div>' +
+      '<div class="card"><h2>For developers</h2><pre class="mono small">POST /api/orders   Authorization: Bearer &lt;API key&gt;\n{ "amount": "5.00", "currency": "USD", "item": "Plus, 1 month", "ref": "user-123",\n  "notify_url": "https://your-site/paid", "return_url": "https://your-site/thanks",\n  "view_url": "https://your-site/item/42" }\n→ { "id": "ord_…", "checkout_url": "…/o/ord_…" }\n\n' +
       'Paid message: POST notify_url with header\nPawment-Signature: t=&lt;unix time&gt;,v1=&lt;hex HMAC-SHA256(webhook secret, "&lt;t&gt;.&lt;body&gt;")&gt;</pre></div>';
   }
 
@@ -440,7 +442,7 @@
     }
     if (b.dataset.siteAdd) {
       var id = $('#sid').value.trim().toLowerCase();
-      return api('POST', 'sites/' + encodeURIComponent(id) + '/create', { name: $('#sname').value.trim(), notify_url: $('#snotify').value.trim(), return_url: $('#sreturn').value.trim() }).then(showKeys).catch(fail);
+      return api('POST', 'sites/' + encodeURIComponent(id) + '/create', { name: $('#sname').value.trim(), notify_url: $('#snotify').value.trim(), return_url: $('#sreturn').value.trim(), view_url: $('#sview').value.trim(), view_same_as_return: $('#sviewsame').checked }).then(showKeys).catch(fail);
     }
     if (b.dataset.siteAct) {
       var sid = b.closest('tr').dataset.site;

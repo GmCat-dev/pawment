@@ -17,6 +17,7 @@ Each site has its own API key and webhook secret (`node cli.mjs add-site <id>`, 
       "ref": "order-1042",
       "notify_url": "https://shop.example.com/pawment-hook",
       "return_url": "https://shop.example.com/thanks",
+      "view_url": "https://shop.example.com/orders/1042",
       "coins": ["ADA", "BTC", "USDCpol"],
       "discounts": false
     }
@@ -28,7 +29,8 @@ Each site has its own API key and webhook secret (`node cli.mjs add-site <id>`, 
 | `item` | no | shown to the buyer (up to 140 characters) |
 | `ref` | no | your own reference (up to 120 characters) |
 | `notify_url` | no | where notices go; otherwise the site's default |
-| `return_url` | no | the "Back to the shop" link |
+| `return_url` | no | the "Back to the shop" link, shown after paying (often your thank-you page) |
+| `view_url` | no | the page of the thing being paid for, safe to open before paying. The payment page shows it from the start as "See what you're paying for" (it opens in a new tab and the payment page stays open), and on the closed and cancelled screens. Otherwise the site's default, if it has one. It is never guessed from `return_url` |
 | `coins` | no | only offer these coins |
 | `discounts` | no | `false` ignores per-coin discounts |
 

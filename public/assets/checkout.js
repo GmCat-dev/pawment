@@ -77,9 +77,18 @@
   }
 
   /* ---------- pieces ---------- */
+  /* "See what you're paying for": the site's own page of the thing, in a NEW TAB so this payment page stays open. It is there from
+     the first moment and on every screen before "paid" (waiting, payment seen, part paid, run out, cancelled, being checked),
+     so somebody whose payment went wrong can still look at, or take a picture of, what they were buying. Only shown when the
+     site gave a page that is safe to open before paying (view_url): never the thank-you address. */
+  function viewLink() {
+    var u = safeUrl(view.view_url);
+    return u ? '<p class="viewlink"><a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">See what you\'re paying for <span aria-hidden="true">↗</span></a>' +
+      '<span class="muted small">Opens in a new tab. This payment page stays open.</span></p>' : '';
+  }
   function orderCard() {
     return '<section class="card"><div class="row"><div><div class="muted small">Paying ' + esc(view.site) + '</div><h1>' + esc(view.item || 'Your order') + '</h1></div>' +
-      '<div class="price">' + usd(view.usd) + '</div></div>' +
+      '<div class="price">' + usd(view.usd) + '</div></div>' + viewLink() +
       (view.test ? '<div class="testbar">Test mode: this uses test networks. Real coins sent here would be lost.</div>' : '') + '</section>';
   }
 
@@ -258,7 +267,8 @@
     Object.keys(open).forEach(function (k) { var el = document.getElementById(k); if (el) el.open = open[k]; });
     tick();
   }
-  function backLink() { return view.return_url && safeUrl(view.return_url) ? '<div class="actions"><a class="btn btn-soft" href="' + esc(view.return_url) + '">Back to ' + esc(view.site) + '</a></div>' : ''; }
+  /* nothing was paid on these screens (run out, cancelled): go back to the thing itself when the site gave that page, not to its thank-you address */
+  function backLink() { var u = safeUrl(view.view_url) || safeUrl(view.return_url); return u ? '<div class="actions"><a class="btn btn-soft" href="' + esc(u) + '">Back to ' + esc(view.site) + '</a></div>' : ''; }
 
   function tick() {
     var el = document.getElementById('left');

@@ -496,3 +496,59 @@ test('coins up front for agents (with discounts), and asked-for coins we do not 
   assert.equal(rows[1].networks, 'Monero'); assert.equal(rows[0].sites, 'shop');
   assert.ok(engine.overview().coin_requests.length === 2);
 });
+
+test('"See what you\'re paying for" link: the order\'s own page, the site\'s default, or the back link only when the site says it is the same page', async () => {
+  // a site that gives nothing extra: no link, even though it has a thank-you return address
+  let { engine } = await setup();
+  let o = engine.createOrder('shop', { amount: 5, item: 'Mug', return_url: 'https://shop.test/thanks?paid=1' });
+  assert.equal(engine.publicView(o.id).view_url, '', 'never guessed from the thank-you address');
+  assert.equal(engine.publicView(o.id).return_url, 'https://shop.test/thanks?paid=1', 'the back link is unchanged');
+  // the order names its own page
+  o = engine.createOrder('shop', { amount: 5, item: 'Mug', return_url: 'https://shop.test/thanks?paid=1', view_url: 'https://shop.test/order/abc' });
+  assert.equal(engine.publicView(o.id).view_url, 'https://shop.test/order/abc');
+  assert.equal(engine.publicView(o.id).return_url, 'https://shop.test/thanks?paid=1');
+  // it is still there on every screen before "paid" and after the order closes
+  engine.quote(o.id, 'ADA');
+  assert.equal(engine.publicView(o.id).view_url, 'https://shop.test/order/abc', 'while waiting for the payment');
+  // only http(s) links, like the other two
+  for (const bad of ['javascript:alert(1)', 'shop.test/order/abc', 'ftp://shop.test/x', 'https://a b']) {
+    assert.throws(() => engine.createOrder('shop', { amount: 5, view_url: bad }), (e) => e.code === 'bad_url', bad);
+  }
+  // the site's default page (a tip jar: every order is for the same page), which wins over an order's thank-you address
+  ({ engine } = await setup({ settings: { sites: { shop: { name: 'Shop', return_url: 'https://shop.test/?thanks=1', view_url: 'https://shop.test/' } } } }));
+  o = engine.createOrder('shop', { amount: 5, return_url: 'https://shop.test/?thanks=1' });
+  assert.equal(engine.publicView(o.id).view_url, 'https://shop.test/');
+  o = engine.createOrder('shop', { amount: 5, view_url: 'https://shop.test/item/7' });
+  assert.equal(engine.publicView(o.id).view_url, 'https://shop.test/item/7', 'the order\'s own page wins over the default');
+  // a site whose back link is the thing itself (no thank-you on it) can say so once
+  ({ engine } = await setup({ settings: { sites: { shop: { name: 'Shop', view_same_as_return: true } } } }));
+  o = engine.createOrder('shop', { amount: 5, return_url: 'https://shop.test/drop/x1' });
+  assert.equal(engine.publicView(o.id).view_url, 'https://shop.test/drop/x1');
+  o = engine.createOrder('shop', { amount: 5 });
+  assert.equal(engine.publicView(o.id).view_url, '', 'nothing to show when the order has no back link either');
+  // a broken default in the settings file is never handed to the page
+  ({ engine } = await setup({ settings: { sites: { shop: { name: 'Shop', view_url: 'javascript:alert(1)' } } } }));
+  o = engine.createOrder('shop', { amount: 5 });
+  assert.equal(engine.publicView(o.id).view_url, '');
+});
+
+test('an older database gets the new column and its orders simply have no link', async () => {
+  const db = new DatabaseSync(':memory:');
+  // the orders table exactly as it was before view_url
+  db.exec(`CREATE TABLE orders(id TEXT PRIMARY KEY, site TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', item TEXT NOT NULL DEFAULT '',
+    usd REAL NOT NULL, notify_url TEXT NOT NULL DEFAULT '', return_url TEXT NOT NULL DEFAULT '', discounts INTEGER NOT NULL DEFAULT 1,
+    only_coins TEXT, status TEXT NOT NULL DEFAULT 'open', check_reason TEXT, created INTEGER NOT NULL, expires INTEGER NOT NULL,
+    paid_at INTEGER, paid_quote TEXT, test INTEGER NOT NULL DEFAULT 0)`);
+  db.prepare(`INSERT INTO orders(id, site, usd, return_url, created, expires) VALUES('ord_old', 'shop', 5, 'https://shop.test/thanks', 1800000000, 1800090000)`).run();
+  const s = validate({ name: 'Test Pay', public_url: 'https://pay.test', featured: 'ADA',
+    coins: [{ id: 'ADA', chain: 'cardano', unit: 'lovelace', decimals: 6, name: 'ADA', kind: 'native', price: { feeds: [] } }], sites: { shop: { name: 'Shop' } } });
+  const mk = () => createEngine({ db, settings: () => s, chains: { cardano: createCardano({ network: 'mainnet', fetchJson: async () => { throw new Error('offline'); } }) },
+    prices: { get: () => ({ usd: 0.5, at: 1_800_000_000 }) }, siteSecret: () => ({ webhook_secret: 'w' }), now: () => 1_800_000_000, log: () => {} });
+  let engine = mk();
+  assert.equal(engine.publicView('ord_old').view_url, '');
+  assert.equal(engine.publicView('ord_old').return_url, 'https://shop.test/thanks');
+  engine = mk();   // starting again on the same database is harmless
+  await engine.setWallet('cardano', { account_key: ref.xpub });
+  const o = engine.createOrder('shop', { amount: 5, view_url: 'https://shop.test/order/new' });
+  assert.equal(engine.publicView(o.id).view_url, 'https://shop.test/order/new');
+});

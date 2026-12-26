@@ -69,6 +69,8 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
   try { db.exec('ALTER TABLE quotes ADD COLUMN tip_at INTEGER'); } catch { /* already there */ }
   // the address the buyer said they will pay from (shared-address chains): any payment from it counts for this quote, whatever the amount
   try { db.exec('ALTER TABLE quotes ADD COLUMN payer TEXT'); } catch { /* already there */ }
+  // where the buyer can look at what they are paying for, from the first moment (opens in a new tab); return_url is for after paying
+  try { db.exec("ALTER TABLE orders ADD COLUMN view_url TEXT NOT NULL DEFAULT ''"); } catch { /* already there */ }
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
@@ -151,13 +153,13 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     if (String(input.currency || 'USD').toUpperCase() !== 'USD') throw new PayError('bad_currency', 'Only USD prices for now.');
     if (!(usd >= 0.5 && usd <= 100000)) throw new PayError('bad_amount', 'The amount must be between 0.50 and 100000 USD.');
     const urlOk = (u) => !u || /^https?:\/\/[^\s]{3,300}$/.test(u);
-    if (!urlOk(input.notify_url) || !urlOk(input.return_url)) throw new PayError('bad_url', 'notify_url and return_url must be http(s) links.');
+    if (!urlOk(input.notify_url) || !urlOk(input.return_url) || !urlOk(input.view_url)) throw new PayError('bad_url', 'notify_url, return_url and view_url must be http(s) links.');
     const only = Array.isArray(input.coins) ? input.coins.map(String).slice(0, 40) : null;
     if (!coinsFor(S(), { site, usd, only }).length) throw new PayError('no_coins', 'No coin can be used for this order (check the coin list and minimums).');
     const id = makeId('ord');
-    run(`INSERT INTO orders(id, site, ref, item, usd, notify_url, return_url, discounts, only_coins, created, expires, test)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, site, clampText(input.ref, 120), clampText(input.item, 140), usd,
-    input.notify_url || '', input.return_url || '', input.discounts === false ? 0 : 1, only ? JSON.stringify(only) : null,
+    run(`INSERT INTO orders(id, site, ref, item, usd, notify_url, return_url, view_url, discounts, only_coins, created, expires, test)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, site, clampText(input.ref, 120), clampText(input.item, 140), usd,
+    input.notify_url || '', input.return_url || '', input.view_url || '', input.discounts === false ? 0 : 1, only ? JSON.stringify(only) : null,
     now(), now() + S().order_hours * 3600, S().network === 'testnet' ? 1 : 0);
     return siteView(id);
   }
@@ -198,6 +200,16 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     };
   }
 
+  /**
+   * "See what you're paying for": the page of the thing itself, safe to open BEFORE paying (it opens in a new tab while the
+   * payment page stays). Never guessed from return_url, which is often a thank-you page: the order's own view_url, else the
+   * site's default view_url, else the return address only when the site says it is the same page (view_same_as_return).
+   */
+  function viewUrl(o, site) {
+    const u = o.view_url || site.view_url || (site.view_same_as_return ? (o.return_url || site.return_url) : '') || '';
+    return /^https?:\/\/[^\s]{3,300}$/.test(u) ? u : '';
+  }
+
   /** What the buyer's page shows. The order id is the private link: no other secret is needed to see it. */
   function publicView(id) {
     const o = getOrder(id);
@@ -220,7 +232,7 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     const site = s.sites?.[o.site] || {};
     return {
       id: o.id, site: site.name || o.site, item: o.item, usd: o.usd, status: o.status, created: o.created, expires_at: o.expires, paid_at: o.paid_at,
-      return_url: o.return_url || site.return_url || '', test: Boolean(o.test), network: s.network,
+      return_url: o.return_url || site.return_url || '', view_url: viewUrl(o, site), test: Boolean(o.test), network: s.network,
       coins: OPEN.includes(o.status) && !paidQ ? coinsFor(s, { site: o.site, usd: o.usd, discounts: Boolean(o.discounts), only: o.only_coins ? JSON.parse(o.only_coins) : null, at: now() })
         .map((c) => ({ ...coinView(c), usd: round2(Math.max(0.01, o.usd * (100 - c.discount) / 100)) })) : [],
       quote: (paidQ || latest) ? quoteView(paidQ || latest, t[(paidQ || latest).id]) : null,

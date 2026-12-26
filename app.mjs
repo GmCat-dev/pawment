@@ -309,7 +309,7 @@ export async function createApp(opt = {}) {
         '- Pay within the quote time (quote.expires_at, about 30 minutes). A payment up to a day late still counts at the held price.',
         '- Errors come back as JSON {"error": "<code>", "message": "<plain words>"}; the message says what to do.', '',
         '## For AI assistants helping a shop owner', '',
-        `- A shop creates an order with POST ${base}/api/orders and its own site key (Authorization: Bearer ...), sending {"amount": "5.00", "currency": "USD", "item": "..."}; the reply holds checkout_url.`,
+        `- A shop creates an order with POST ${base}/api/orders and its own site key (Authorization: Bearer ...), sending {"amount": "5.00", "currency": "USD", "item": "..."}; the reply holds checkout_url. Optional "view_url": the page of the thing being paid for (safe to open before paying); the payment page then offers "See what you're paying for" in a new tab.`,
         `- Order status: GET ${base}/api/orders/<order id> with the same key. Paid and refunded orders are also announced to the shop's notify_url with a signed message.`,
         '- Site keys are given out by the owner of this service. An assistant should never ask a buyer for one.',
         settings.brand?.support_url ? `- Help: ${settings.brand.support_url}` : '', ''].filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
@@ -628,7 +628,8 @@ export async function createApp(opt = {}) {
           saveSecrets(sec);
           if (g[2] === 'create') {
             const clean = (u) => (/^https?:\/\/\S{3,300}$/.test(String(u || '')) ? String(u) : '');
-            settings = save(SETTINGS_PATH, { ...settings, sites: { ...(settings.sites || {}), [id]: { name: String(body.name || id).slice(0, 60), notify_url: clean(body.notify_url), return_url: clean(body.return_url) } } });
+            settings = save(SETTINGS_PATH, { ...settings, sites: { ...(settings.sites || {}), [id]: { name: String(body.name || id).slice(0, 60), notify_url: clean(body.notify_url), return_url: clean(body.return_url),
+              view_url: clean(body.view_url), view_same_as_return: Boolean(body.view_same_as_return) } } });
           }
           // shown once, to the signed-in owner, so they can paste them into their site
           return send(res, 200, { id, api_key: apiKey, webhook_secret: hook });
