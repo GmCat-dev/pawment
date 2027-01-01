@@ -136,8 +136,9 @@ export function createWalletPay({ network = 'mainnet', fetchJson, koios = KOIOS[
     },
     /** Send a signed transaction through Koios (backup for wallets that don't send it themselves). */
     async submit(signedHex) {
-      const url = source && source.koiosPaused() && source.bfKey() ? source.blockfrostUrl + '/tx/submit' : koios + '/submittx';
-      const r = await post(url, { method: 'POST', headers: { 'content-type': 'application/cbor', ...(url.includes('blockfrost') ? { project_id: source.bfKey() } : {}) }, body: Buffer.from(signedHex, 'hex'), signal: AbortSignal.timeout(20000) });
+      const standIn = Boolean(source && source.koiosPaused() && source.bfKey());
+      const url = standIn ? source.blockfrostUrl + '/tx/submit' : koios + '/submittx';
+      const r = await post(url, { method: 'POST', headers: { 'content-type': 'application/cbor', ...(standIn ? { project_id: source.bfKey() } : {}) }, body: Buffer.from(signedHex, 'hex'), signal: AbortSignal.timeout(20000) });
       const text = await r.text();
       if (!r.ok) log('backup send: network answered ' + r.status + ' ' + text.slice(0, 160));
       if (!r.ok && !/already|BadInputsUTxO.*(spent)?/i.test(text)) { log('submit: ' + r.status + ' ' + text.slice(0, 200)); throw new Error('The network did not accept the payment: ' + text.slice(0, 160)); }

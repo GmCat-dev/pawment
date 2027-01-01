@@ -16,7 +16,7 @@ import { createEngine, PayError } from './core/engine.mjs';
 import { load, save, validate } from './core/settings.mjs';
 import { createPrices } from './core/prices.mjs';
 import { createCardano } from './chains/cardano.mjs';
-import { createCardanoSource } from './chains/cardano-source.mjs';
+import { createCardanoSource, serviceOf, serviceUrl } from './chains/cardano-source.mjs';
 import { createWalletPay } from './chains/cardano-wallet.mjs';
 import { createUtxoChain } from './chains/utxo.mjs';
 import { createEvmChain, EVM } from './chains/evm.mjs';
@@ -63,7 +63,7 @@ export async function createApp(opt = {}) {
     if (koiosBad) return;
     koiosBad = true;
     console.log('Koios refused our token (' + status + '): using the free anonymous tier');
-    sendAlert(settings.name + ': Koios token not accepted', 'Koios answered ' + status + ' to our account token, so ' + settings.name + ' now reads Cardano without it (lower daily limit; Blockfrost still backs it up). Renew the token at koios.rest (Profile, same wallet account) and paste the new one in Settings (Koios box).').catch(() => {});
+    sendAlert(settings.name + ': Koios token not accepted', 'Koios answered ' + status + ' to our account token, so ' + settings.name + ' now reads Cardano without it (lower daily limit; the second service still backs it up). Renew the token at koios.rest (Profile, same wallet account) and paste the new one in Settings (Koios box).').catch(() => {});
   }
   const DEMO = Boolean(opt.demo);   // public demo sandbox: pretend blockchain, no outside calls, no emails, secrets locked
   async function fetchJson(url, body, headers = {}) {
@@ -283,7 +283,7 @@ export async function createApp(opt = {}) {
         // an outside icon service, not from here (2026-12-25: a wallet showed an empty picture next to the pay site). Nothing here
         // should stand in such a service's way.
         const icons = ['/favicon.ico', ...readdirSync(join(ROOT, 'public', 'assets')).filter((f) => /favicon[\w.-]*\.png$/.test(f)).sort().map((f) => '/assets/' + f)];
-        return send(res, 200, open ? `User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\n${icons.map((i) => `Allow: ${i}\n`).join('')}Disallow: /\nSitemap: ${base}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8', plain);
+        return send(res, 200, open ? `User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /terms\nAllow: /llms.txt\nAllow: /sitemap.xml\n${icons.map((i) => `Allow: ${i}\n`).join('')}Disallow: /\nSitemap: ${base}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8', plain);
       }
       if (!open) return send(res, 404, { error: 'not_found' });
       if (p === '/sitemap.xml') {
@@ -458,7 +458,7 @@ export async function createApp(opt = {}) {
       if (!isAdmin(req)) return send(res, 401, { error: 'unauthorized', message: 'Please sign in again.' });
       const a = p.slice('/admin/api/'.length);
       if (req.method === 'GET') {
-        if (a === 'overview') return send(res, 200, { demo: DEMO, ...engine.overview(), prices: prices.status(), settings, network: settings.network, blockfrost: Boolean(readKeyFile(secrets().blockfrost_key_file)), koios_token: Boolean(koiosToken()), koios_token_ends: jwtExp(readKeyFile(secrets().koios_token_file)) || null, koios_token_refused: koiosBad, email_key: Boolean(readKeyFile(secrets().resend_key_file)) });
+        if (a === 'overview') return send(res, 200, { demo: DEMO, ...engine.overview(), prices: prices.status(), settings, network: settings.network, blockfrost: Boolean(readKeyFile(secrets().blockfrost_key_file)), second_service: cardanoSource.status().service, koios_token: Boolean(koiosToken()), koios_token_ends: jwtExp(readKeyFile(secrets().koios_token_file)) || null, koios_token_refused: koiosBad, email_key: Boolean(readKeyFile(secrets().resend_key_file)) });
         if (a === 'orders') return send(res, 200, engine.adminOrders({ filter: url.searchParams.get('filter') || 'all' }));
         if ((g = a.match(/^orders\/([a-z0-9_]+)$/))) return send(res, 200, engine.adminOrder(g[1]));
         if (a === 'check') return send(res, 200, engine.toCheck());
@@ -546,18 +546,19 @@ export async function createApp(opt = {}) {
         if (SIM && a === 'sim/sweep') { await engine.sweep({ wide: Boolean(body.wide) }); return send(res, 200, { ok: true }); }
         if (DEMO && ['blockfrost', 'koios', 'email-key', 'preview-code', 'test-email', 'password', 'tokens/check', 'tokens/add'].includes(a))
           return send(res, 403, { error: 'demo', message: 'Locked in the demo: on your own copy this works.' });
-        if (a === 'blockfrost') {   // save (or remove) the Blockfrost project id: the second data source for Cardano
+        if (a === 'blockfrost') {   // save (or remove) the Blockfrost or Demeter key: the second data source for Cardano
           const key = String(body.project_id || '').trim();
           const sec = secrets();
-          if (!key) { delete sec.blockfrost_key_file; saveSecrets(sec); return send(res, 200, { ok: true, on: false, message: 'Blockfrost removed: Cardano is read from Koios only.' }); }
+          if (!key) { delete sec.blockfrost_key_file; saveSecrets(sec); return send(res, 200, { ok: true, on: false, message: 'Second check removed: Cardano is read from Koios only.' }); }
           const net = settings.network === 'mainnet' ? 'mainnet' : 'preprod';
-          if (!new RegExp('^' + net + '[A-Za-z0-9]{20,64}$').test(key)) return send(res, 400, { error: 'key', message: 'A Blockfrost project id for this network starts with "' + net + '".' });
-          try { await fetchJson(`https://cardano-${net}.blockfrost.io/api/v0/blocks/latest`, undefined, { project_id: key }); }
-          catch (e) { return send(res, 400, { error: 'key', message: 'Blockfrost did not accept that project id (' + e.message + ').' }); }
+          const name = serviceOf(key);
+          if (!new RegExp('^(' + net + '[A-Za-z0-9]{20,64}|blockfrost1[a-z0-9]{10,64})$').test(key)) return send(res, 400, { error: 'key', message: 'A Demeter key starts with "blockfrost1", a Blockfrost project id for this network with "' + net + '".' });
+          try { await fetchJson(serviceUrl(key, settings.network) + '/blocks/latest', undefined, { project_id: key }); }
+          catch (e) { return send(res, 400, { error: 'key', message: name + ' did not accept that key (' + e.message + ').' }); }
           const f = join(DATA, 'blockfrost.key');
           writeFileSync(f, key + '\n', { mode: 0o600 });
           sec.blockfrost_key_file = f; saveSecrets(sec);
-          return send(res, 200, { ok: true, on: true, message: 'Blockfrost is on: every Cardano payment is now checked a second time.' });
+          return send(res, 200, { ok: true, on: true, message: name + ' is on: every Cardano payment is now checked a second time.' });
         }
         if (a === 'koios') {   // save (or remove) the Koios account token: raises Koios's daily limit
           const tok = String(body.token || '').trim(), sec = secrets();

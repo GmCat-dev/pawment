@@ -32,6 +32,7 @@ test('open site: robots allows only the public pages, sitemap lists them, llms.t
     assert.equal(r.status, 200);
     assert.match(t, /Allow: \/\$/); assert.match(t, /Disallow: \/\n/); assert.match(t, /Sitemap: https:\/\/pay\.example\.org\/sitemap\.xml/);
     assert.ok(!/Allow: \/o\//.test(t), 'checkout links are never opened to crawlers');
+    assert.match(t, /Allow: \/sitemap\.xml\n/, 'the sitemap itself may be fetched (2026-12-27: Google could not read it)');
     assert.match(t, /Allow: \/favicon\.ico\n/, 'the site icon may be fetched (wallets and search engines show it)');
     assert.match(t, /Allow: \/assets\/favicon\.png\n/, 'and the icon file the pages name');
     assert.deepEqual(t.split('\n').filter((l) => l.startsWith('Allow: /assets/')).filter((l) => !/favicon[\w.-]*\.png$/.test(l)), [], 'nothing else in assets is opened');

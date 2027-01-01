@@ -246,9 +246,9 @@
       '<h3>Urgent email alerts</h3><p class="muted small">Sent when a receiving wallet changes.</p><div class="grid"><label><span class="muted small">Send to</span><input id="eto" type="email" value="' + esc(e.to || '') + '"></label><label><span class="muted small">From (a verified sender)</span><input id="efrom" value="' + esc(e.from || '') + '"></label></div>' +
       '<div class="row"><button class="primary" data-save="general">Save</button><button data-test-email="1">Send a test email</button></div><p class="muted small">Alerts go out for: refund requests, payments that need you, receiving-wallet changes, and a network watcher not working for 30 minutes.</p></div>' +
       '<div class="card"><h2>Coming soon</h2><label class="row"><input type="checkbox" id="gsoon"' + (s.coming_soon ? ' checked' : '') + '> <span>Show the "coming soon" page to the public; checkout and this dashboard need the preview code.</span></label><p class="muted small">Untick when you are ready to open. Sites can still create test orders with their API key either way.</p><button data-save="soon">Save</button></div>' +
-      '<div class="card"><h2>Blockfrost (second check for Cardano)</h2><p>' + (last.blockfrost ? '<b>On.</b> Every Cardano payment is checked on Blockfrost as well as Koios.' : '<b>Off.</b> Cardano payments are read from Koios only.') + '</p>' +
-      '<p class="muted small">Make a free account at blockfrost.io, create a project for Cardano ' + (s.network === 'mainnet' ? 'mainnet' : 'preprod') + ', and paste its project id here. It is tested with Blockfrost before it is saved, and never shown again.</p>' +
-      '<div class="row"><input id="bfkey" type="password" autocomplete="off" placeholder="' + (s.network === 'mainnet' ? 'mainnet…' : 'preprod…') + '" size="40"><button class="primary" data-save="blockfrost">Save</button>' + (last.blockfrost ? '<button class="danger" data-save="blockfrost-off">Remove</button>' : '') + '</div></div>' +
+      '<div class="card"><h2>Second check for Cardano (Demeter)</h2><p>' + (last.blockfrost ? '<b>On.</b> Every Cardano payment is checked on ' + esc(last.second_service || 'a second service') + ' as well as Koios.' + (last.second_service === 'Blockfrost' ? ' <b>Blockfrost closes on January 31, 2027:</b> paste a Demeter key before then.' : '') : '<b>Off.</b> Cardano payments are read from Koios only.') + '</p>' +
+      '<p class="muted small">At console.demeter.run add a Blockfrost port for cardano-' + (s.network === 'mainnet' ? 'mainnet' : 'preprod') + ' and paste its API key here. It is tested before it is saved, and never shown again.</p>' +
+      '<div class="row"><input id="bfkey" type="password" autocomplete="off" placeholder="blockfrost1…" size="40"><button class="primary" data-save="blockfrost">Save</button>' + (last.blockfrost ? '<button class="danger" data-save="blockfrost-off">Remove</button>' : '') + '</div></div>' +
       '<div class="card"><h2>Koios (Cardano data, account token)</h2><p>' + (last.koios_token_refused ? '<b class="bad">Refused.</b> Koios no longer accepts the saved token, so Cardano is read with the free anonymous limit. Paste a new one.' : last.koios_token ? '<b>On.</b> Higher daily limit' + (last.koios_token_ends ? ', until ' + esc(new Date(last.koios_token_ends * 1000).toDateString()) : '') + '.' : '<b>Off.</b> Cardano is read with Koios\'s free anonymous limit (5,000 requests a day).') + '</p>' +
       '<p class="muted small">Optional. At koios.rest open Profile, connect a Cardano wallet, pick the Free tier and paste the token here (50,000 requests a day). It is tested with Koios before it is saved, and never shown again. Renew with the same wallet account.</p>' +
       '<div class="row"><input id="kotok" type="password" autocomplete="off" placeholder="eyJ…" size="40"><button class="primary" data-save="koios">Save</button>' + (last.koios_token ? '<button class="danger" data-save="koios-off">Remove</button>' : '') + '</div></div>' +
@@ -411,14 +411,14 @@
       .then(function (y) { if (y) return act('settings', { coming_soon: $('#gsoon').checked }, 'Saved.'); }).catch(fail);
     if (b.dataset.save === 'blockfrost' || b.dataset.save === 'blockfrost-off') {
       var key = b.dataset.save === 'blockfrost' ? $('#bfkey').value.trim() : '';
-      if (b.dataset.save === 'blockfrost' && !key) return toast('Paste the project id first.');
+      if (b.dataset.save === 'blockfrost' && !key) return toast('Paste the key first.');
       return api('POST', 'blockfrost', { project_id: key }).then(function (r) { toast(r.message); return load(); }).catch(fail);
     }
     if (b.dataset.save === 'koios' || b.dataset.save === 'koios-off') {
       var tk = b.dataset.save === 'koios' ? $('#kotok').value.trim() : '';
       if (b.dataset.save === 'koios' && !tk) return toast('Paste the token first.');
       var go = function () { return api('POST', 'koios', { token: tk }).then(function (r) { toast(r.message); return load(); }); };
-      if (!tk) return ask({ title: 'Remove the Koios token?', text: 'Cardano will be read with the free anonymous limit (Blockfrost still backs it up).', ok: 'Remove' }).then(function (y) { if (y) return go(); }).catch(fail);
+      if (!tk) return ask({ title: 'Remove the Koios token?', text: 'Cardano will be read with the free anonymous limit (the second service still backs it up).', ok: 'Remove' }).then(function (y) { if (y) return go(); }).catch(fail);
       return go().catch(fail);
     }
     if (b.dataset.save === 'email-key') {

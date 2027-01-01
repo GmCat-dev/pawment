@@ -7,16 +7,18 @@ import { sha256 } from '../core/util.mjs';
 import { createCardanoSource } from './cardano-source.mjs';
 
 const KOIOS = { mainnet: 'https://api.koios.rest/api/v1', testnet: 'https://preprod.koios.rest/api/v1' };
-const BLOCKFROST = { mainnet: 'https://cardano-mainnet.blockfrost.io/api/v0', testnet: 'https://cardano-preprod.blockfrost.io/api/v0' };
 const EXPLORER = { mainnet: 'https://cardanoscan.io/transaction/', testnet: 'https://preprod.cardanoscan.io/transaction/' };
-const MINSWAP_POOLS = {   // Minswap V1 and V2 pool script addresses (each holds many pools), (public, well known)
-  'addr1z8snz7c4974vzdpxu65ruphl3zjdvtxw8strf2c2tmqnxz2j2c79gy9l76sdg0xwhd7r0c0kna0tycz4y5s6mlenh8pq0xmsha': 'Minswap V1',
-  'addr1z84q0denmyep98ph3tmzwsmw0j7zau9ljmsqx6a4rvaau66j2c79gy9l76sdg0xwhd7r0c0kna0tycz4y5s6mlenh8pq777e2a': 'Minswap V2',
+// Minswap's pool contracts, by the payment part of the address (the script itself). The staking part behind it can change:
+// on 30 Dec 2026 Minswap moved its pools to a new one and a list of full addresses stopped finding them. marker = the token
+// only a genuine pool holds (anybody can send coins to a pool address, so a pile without it is not a pool).
+const MINSWAP_POOLS = {
+  'e1317b152faac13426e6a83e06ff88a4d62cce3c1634ab0a5ec13309': { name: 'Minswap V1', script: 'script1uychk9f04tqngfhx4qlqdlug5ntzen3uzc62kzj7cyesjk0d9me', marker: '13aa2accf2e1561723aa26871e071fdf32c867cff7e7d50ad470d62f4d494e53574150' },
+  'ea07b733d932129c378af627436e7cbc2ef0bf96e0036bb51b3bde6b': { name: 'Minswap V2', script: 'script1agrmwv7exgffcdu27cn5xmnuhsh0p0ukuqpkhdgm800xksw7e2w', marker: 'f5808c2c990d86da54bfc97d89cee6efa20cd8461616359478d96b4c4d5350' },
 };
 const MIN_POOL_ADA = 500;
 const BATCH = 40;   // Koios refuses a question longer than 5120 bytes (about 47 addresses)
 
-export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = '', koios = KOIOS[network], source = null, log }) {
+export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = '', koios = KOIOS[network], source = null, log = console.log }) {
   const src = source || createCardanoSource({ network, fetchJson, blockfrostKey, koios, log });
   const bfKey = src.bfKey;
   const net = network === 'mainnet' ? 1 : 0;
@@ -108,7 +110,7 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
         return (u.outputs || []).map((o) => ({ ref: `${tx}#${o.output_index}`, tx, address: o.address, block_height: info.block_height ?? null, amounts: bfAmounts(o.amount) }));
       });
     },
-    /** Second opinion (Blockfrost). true = agrees, false = disagrees, null = no second source set up or it didn't answer. */
+    /** Second opinion (Blockfrost or Demeter, whichever key is saved). true = agrees, false = disagrees, null = no second source set up or it didn't answer. */
     async confirm(ref, address, unit, amount) {
       if (!bfKey()) return null;
       const [tx, idx] = ref.split('#');
@@ -126,7 +128,7 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
         if (!o || o.address !== address) return false;
         const q = (o.amount || []).find((x) => x.unit === unit);
         return Boolean(q) && BigInt(q.quantity) === BigInt(amount);
-      } catch { return null; }
+      } catch (e) { log('cardano: no second opinion on ' + tx.slice(0, 12) + ' (' + e.message + '), counted on Koios alone'); return null; }
     },
     /** Blocks on top before a payment counts: more for bigger amounts (a Cardano block is about 20 seconds). */
     depthNeeded: (usd) => (usd <= 100 ? 3 : usd <= 1000 ? 6 : 15),
@@ -142,21 +144,21 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
     async poolPrice(coin) {
       if (network !== 'mainnet') return { price: Number(coin.price.testnet_ada || 1), sources: { testnet: true } };
       const policy = coin.unit.slice(0, 56), name = coin.unit.slice(56);
-      const filter = `?address=in.(${Object.keys(MINSWAP_POOLS).join(',')})`;
+      const filter = `?payment_cred=in.(${Object.keys(MINSWAP_POOLS).join(',')})`;
       const rows = await src.pick(() => k('/asset_utxos', { _asset_list: [[policy, name]], _extended: true }, filter), async () => {
         const out = [];
-        for (const addr of Object.keys(MINSWAP_POOLS)) {
-          for (const u of await bfAll('/addresses/' + addr + '/utxos/' + coin.unit, 5)) {
+        for (const [cred, pool] of Object.entries(MINSWAP_POOLS)) {
+          for (const u of await bfAll('/addresses/' + pool.script + '/utxos/' + coin.unit, 5)) {
             const am = bfAmounts(u.amount);
-            out.push({ address: addr, value: String(am.lovelace), asset_list: [{ policy_id: policy, asset_name: name, quantity: String(am[coin.unit] || 0n) }] });
+            out.push({ payment_cred: cred, value: String(am.lovelace), asset_list: Object.entries(am).filter(([x]) => x !== 'lovelace').map(([x, q]) => ({ policy_id: x.slice(0, 56), asset_name: x.slice(56), quantity: String(q) })) });
           }
         }
         return out;
       });
       const pools = {};
       for (const u of rows) {
-        const label = MINSWAP_POOLS[u.address];
-        if (!label) continue;
+        const pool = MINSWAP_POOLS[u.payment_cred], label = pool?.name;
+        if (!pool || !(u.asset_list || []).some((a) => a.policy_id + (a.asset_name || '') === pool.marker)) continue;
         const tokens = (u.asset_list || []).filter((a) => a.policy_id + (a.asset_name || '') === coin.unit).reduce((s, a) => s + Number(a.quantity), 0);
         const ada = Number(u.value) / 1e6;
         // only ADA/token pools: skip pools pairing the token with something else (they hold little ADA)

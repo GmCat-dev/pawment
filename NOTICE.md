@@ -12,6 +12,6 @@ Pawment is written by GmCat. It includes or uses:
   reference implementations and published test vectors (see `test/fixtures/`).
 - Token contract addresses and Cardano policy ids are taken from each issuer's own pages and cross-checked on-chain.
 
-Thanks to the public blockchain services Pawment reads by default (Koios, Blockfrost, public Electrum servers,
+Thanks to the public blockchain services Pawment reads by default (Koios, Demeter, public Electrum servers,
 publicnode, dRPC, 1RPC, TronGrid, TronStack and the XRP Ledger's public servers) and the price sources (CoinGecko, Kraken,
 DexScreener, Minswap pools).

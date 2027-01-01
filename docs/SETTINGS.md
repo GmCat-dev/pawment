@@ -30,7 +30,7 @@ which saves this file. Start from `settings.example.json`.
 ## Secrets (never in settings.json)
 In `PAY_DATA` (default `./data`), readable only by the service user, set with `cli.mjs` or the dashboard:
 - `secrets.json`: dashboard password hash, admin key hash, per-site API key hashes and webhook secrets
-- optional key files: Resend (alert emails), Blockfrost project id and Koios token (Cardano data), preview code hash
+- optional key files: Resend (alert emails), Demeter key (or Blockfrost project id, until it closes on 31 January 2027) and Koios token (Cardano data), preview code hash
 
 ## Environment variables
 `PAY_DATA`, `PAY_SETTINGS`, `PAY_PORT` (default 4197), `PAY_HOST` (default 127.0.0.1), `PAY_SWEEP_EVERY` (seconds

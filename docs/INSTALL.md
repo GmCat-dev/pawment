@@ -120,7 +120,7 @@ Open `https://pay.example.com/admin/` and sign in with your password. Then:
 
 1. **Wallet** tab: give a public key or address for each coin family you want (see [WALLETS.md](WALLETS.md)). Check that the
    addresses it shows match your wallet app before saving.
-2. **Settings**: your alert email (needs a Resend key for sending), optional Koios token and Blockfrost project id for Cardano.
+2. **Settings**: your alert email (needs a Resend key for sending), optional Koios token and Demeter key (console.demeter.run, a Blockfrost port) for Cardano.
 3. **Coins & discounts**: switch coins on or off, set the order and any discounts.
 4. **Try a $1 checkout**: on the test network first. Pay it from a test wallet and watch it turn paid.
 
