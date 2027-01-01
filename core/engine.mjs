@@ -48,6 +48,7 @@ export class PayError extends Error {
 
 const RETRY = [60, 300, 1800, 7200, 21600, 43200, 86400];   // seconds between tries of a "paid" message to a site
 const OPEN = ['open', 'seen', 'part_paid'];
+const MISSING_AFTER = 2 * 3600;   // a payment that stays gone this long goes to the owner; until then it may still come back
 const RECYCLE_AFTER = 3 * 86400;   // an unpaid fresh address goes back to the pool this long after its grace period (very late payments stay safe)
 const OLD_MARGIN = 2;               // blocks of slack when telling old money on a shared address from a new payment
 const WATCH_AFTER = 7 * 86400;     // addresses are still watched this long after the grace period, for late payments
@@ -69,6 +70,8 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
   try { db.exec('ALTER TABLE quotes ADD COLUMN tip_at INTEGER'); } catch { /* already there */ }
   // the address the buyer said they will pay from (shared-address chains): any payment from it counts for this quote, whatever the amount
   try { db.exec('ALTER TABLE quotes ADD COLUMN payer TEXT'); } catch { /* already there */ }
+  // since when a payment we saw can no longer be found on its chain (the chain can drop a transaction it showed before: a rollback)
+  try { db.exec('ALTER TABLE payments ADD COLUMN missing_at INTEGER'); } catch { /* already there */ }
   // where the buyer can look at what they are paying for, from the first moment (opens in a new tab); return_url is for after paying
   try { db.exec("ALTER TABLE orders ADD COLUMN view_url TEXT NOT NULL DEFAULT ''"); } catch { /* already there */ }
   const one = (sql, ...a) => db.prepare(sql).get(...a);
@@ -534,6 +537,17 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
     return gone.length;
   }
 
+  /** A payment that was seen but cannot be found now: never counted like this. It may come back (often in a later block), so wait first. */
+  function notThere(p) {
+    if (p.missing_at == null) {
+      run('UPDATE payments SET missing_at = ? WHERE id = ?', now(), p.id);
+      log(`${p.chain}: payment ${p.tx.slice(0, 12)} was seen but is not on the chain now; waiting for it to come back`);
+    } else if (now() - p.missing_at >= MISSING_AFTER) {
+      run("UPDATE payments SET state = 'check', reason = 'seen at first, but not on the blockchain any more' WHERE id = ?", p.id);
+      flagOrder(p.order_id, 'A payment was seen at first, but it has not been on the blockchain for two hours. Look it up before sending anything.');
+    }
+  }
+
   /** One pass: look at every address that matters, record new outputs, count confirmed ones, tidy up. */
   async function sweep({ wide = false } = {}) {
     for (const [chainId, chain] of Object.entries(chains)) {
@@ -575,7 +589,18 @@ export function createEngine({ db, settings, chains, prices, siteSecret, post = 
         for (const p of all("SELECT p.*, q.usd AS qusd, q.coin AS qcoin FROM payments p JOIN quotes q ON q.id = p.quote_id WHERE p.chain = ? AND p.state = 'seen'", chainId)) {
           if (p.block_height == null) continue;
           if (tip - p.block_height + 1 < chain.depthNeeded(p.qusd)) continue;
+          // The wait is over, but the block number is from when we first saw it: look again whether it is still there, and in which block.
+          let rows = null;
+          try { rows = await chain.transaction(p.tx, p.address); } catch (err) { log(chainId + ': could not look at payment ' + p.tx.slice(0, 12) + ' again: ' + err.message); }
+          const height = rows && !rows.length ? p.block_height : rows?.find((r) => r.block_height != null)?.block_height ?? null;   // an empty list = failed or pays nobody: confirm() below says so
+          if (height == null) { notThere(p); continue; }
+          if (height !== p.block_height) {   // it moved to another block: the wait starts again from there
+            run('UPDATE payments SET block_height = ? WHERE id = ?', height, p.id);
+            if (tip - height + 1 < chain.depthNeeded(p.qusd)) { run('UPDATE payments SET missing_at = NULL WHERE id = ?', p.id); continue; }
+          }
           const second = await chain.confirm(p.ref, p.address, p.unit, p.amount);
+          if (second === 'missing') { notThere(p); continue; }
+          if (p.missing_at != null) run('UPDATE payments SET missing_at = NULL WHERE id = ?', p.id);
           if (second === false) {
             run("UPDATE payments SET state = 'check', reason = 'the two blockchain services disagree about this payment', second = 0 WHERE id = ?", p.id);
             flagOrder(p.order_id, 'The two blockchain services disagree about a payment.');

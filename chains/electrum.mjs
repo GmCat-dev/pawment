@@ -80,7 +80,7 @@ export function createElectrumPool(servers, { log = console.log } = {}) {
     on,
     request: async (method, params) => (await on(method, params)).result,
     /** ask a server other than `notThis` (for a second opinion); null if no other server answers */
-    async other(method, params, notThis) { try { return await on(method, params, { skip: notThis }); } catch { return null; } },
+    async other(method, params, notThis) { try { return await on(method, params, { skip: notThis }); } catch (e) { return /no such mempool or blockchain transaction/i.test(String(e?.message)) ? { missing: true } : null; } },
     close() { conns.forEach((c) => c.close()); },
   };
 }

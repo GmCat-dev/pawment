@@ -231,7 +231,8 @@ export function createEvmChain(id, { network = 'mainnet', tokens = () => [], fet
         receipt = (await rpc('eth_getTransactionReceipt', [txHash], { skip: first.i })).result;
         if (unit === 'wei') tx = (await rpc('eth_getTransactionByHash', [txHash], { skip: first.i })).result;
       } catch { return null; }
-      if (!receipt || receipt.status !== '0x1') return false;
+      if (!receipt) return 'missing';
+      if (receipt.status !== '0x1') return false;
       if (unit === 'wei') return Boolean(tx) && tx.to?.toLowerCase() === address.toLowerCase() && BigInt(tx.value) === BigInt(amount);
       const got = rowsFromReceipt(txHash, receipt, new Set([address.toLowerCase()])).filter((r) => r.amounts[unit] !== undefined);
       return got.length === 1 && got[0].amounts[unit] === BigInt(amount);

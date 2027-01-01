@@ -54,13 +54,13 @@ export function createUtxoChain(coinId, { network = 'mainnet', pool: injected = 
       return rows;
     },
     /** outputs of one transaction (for "I already paid"); null if no server knows it */
-    async transaction(tx) {
+    async transaction(tx, address = null) {
       if (!/^[0-9a-f]{64}$/.test(tx)) return null;
       let raw;
       try { raw = await pool.request('blockchain.transaction.get', [tx, false]); } catch { return null; }
       const outs = txOutputs(raw).map((o) => ({ ref: `${tx}:${o.index}`, tx, address: scriptToAddress(p, o.script), script: o.script, block_height: null, amounts: { sat: o.value } }));
       // its block height, from the history of the first output that pays one of our watched addresses
-      const ours = outs.find((o) => o.address && scripts.has(o.address));
+      const ours = outs.find((o) => o.address && (o.address === address || scripts.has(o.address)));
       if (ours) {
         try {
           const hist = await pool.request('blockchain.scripthash.get_history', [scripthash(ours.script)]);
@@ -76,6 +76,7 @@ export function createUtxoChain(coinId, { network = 'mainnet', pool: injected = 
       const first = await pool.on('blockchain.transaction.get', [tx, false]).catch(() => null);
       const second = await pool.other('blockchain.transaction.get', [tx, false], first?.server);
       if (!second) return null;
+      if (second.missing) return 'missing';
       try {
         const o = txOutputs(second.result)[Number(idx)];
         return Boolean(o) && o.value === BigInt(amount) && o.script.equals(scriptOf(address));

@@ -131,7 +131,7 @@ export function createTronChain({ network = 'mainnet', tokens = () => [], fetchI
       try {
         const tx = (await node('/wallet/gettransactionbyid', { value: txid }, { skip: first.i })).result;
         const info = (await node('/wallet/gettransactioninfobyid', { value: txid }, { skip: first.i })).result;
-        if (!tx?.txID || !info?.blockNumber) return false;
+        if (!tx?.txID || !info?.blockNumber) return 'missing';
         const r = rowsFromTx(tx, info, new Set([address])).find((x) => x.amounts[unit] !== undefined);
         return Boolean(r) && r.amounts[unit] === BigInt(amount);
       } catch { return null; }

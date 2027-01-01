@@ -110,7 +110,8 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
         return (u.outputs || []).map((o) => ({ ref: `${tx}#${o.output_index}`, tx, address: o.address, block_height: info.block_height ?? null, amounts: bfAmounts(o.amount) }));
       });
     },
-    /** Second opinion (Blockfrost or Demeter, whichever key is saved). true = agrees, false = disagrees, null = no second source set up or it didn't answer. */
+    /** Second opinion (Blockfrost or Demeter, whichever key is saved). true = agrees, false = disagrees,
+     *  'missing' = it does not know this transaction (not there yet, or dropped again), null = no second source set up or it didn't answer. */
     async confirm(ref, address, unit, amount) {
       if (!bfKey()) return null;
       const [tx, idx] = ref.split('#');
@@ -118,7 +119,7 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
         try {
           const rows = await k('/tx_info', { _tx_hashes: [tx], _inputs: false, _metadata: false, _assets: true, _withdrawals: false, _certs: false, _scripts: false, _bytecode: false });
           const o = rows[0] && rows[0].outputs.map((x) => outputRow(x, tx)).find((x) => x.ref === ref);
-          if (!o) return rows.length ? false : null;
+          if (!o) return rows.length ? false : 'missing';
           return o.address === address && (o.amounts[unit] || 0n) === BigInt(amount);
         } catch { return null; }
       }
@@ -128,7 +129,7 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
         if (!o || o.address !== address) return false;
         const q = (o.amount || []).find((x) => x.unit === unit);
         return Boolean(q) && BigInt(q.quantity) === BigInt(amount);
-      } catch (e) { log('cardano: no second opinion on ' + tx.slice(0, 12) + ' (' + e.message + '), counted on Koios alone'); return null; }
+      } catch (e) { if (notFound(e)) return 'missing'; log('cardano: no second opinion on ' + tx.slice(0, 12) + ' (' + e.message + '), counted on Koios alone'); return null; }
     },
     /** Blocks on top before a payment counts: more for bigger amounts (a Cardano block is about 20 seconds). */
     depthNeeded: (usd) => (usd <= 100 ? 3 : usd <= 1000 ? 6 : 15),

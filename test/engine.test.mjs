@@ -311,7 +311,7 @@ test('Bitcoin: fresh bc1 address, tidy amount, seen while waiting, counted once 
   let clock = 1_800_000_000; const now = () => clock;
   const st = { tip: 900000, utxos: [] };
   const base = createUtxoChain('BTC', { pool: { close() {} } });
-  const btc = { ...base, tip: async () => st.tip, incoming: async (a) => st.utxos.filter((u) => a.includes(u.address)), transaction: async () => null, confirm: async () => true };
+  const btc = { ...base, tip: async () => st.tip, incoming: async (a) => st.utxos.filter((u) => a.includes(u.address)), transaction: async (tx) => { const r = st.utxos.filter((u) => u.tx === tx); return r.length ? r : null; }, confirm: async () => true };
   const s = validate({ public_url: 'https://pay.test', coins: [{ id: 'BTC', chain: 'btc', unit: 'sat', decimals: 8, kind: 'native', price: { feeds: [] } }], sites: { shop: {} } });
   const engine = createEngine({ db: new DatabaseSync(':memory:'), settings: () => s, chains: { btc }, prices: { get: () => ({ usd: 90000, at: clock }) },
     siteSecret: () => null, post: async () => ({ status: 200 }), alert: async () => {}, now, log: () => {} });
