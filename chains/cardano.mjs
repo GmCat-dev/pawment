@@ -145,7 +145,7 @@ export function createCardano({ network = 'mainnet', fetchJson, blockfrostKey = 
       if (network !== 'mainnet') return { price: Number(coin.price.testnet_ada || 1), sources: { testnet: true } };
       const policy = coin.unit.slice(0, 56), name = coin.unit.slice(56);
       const filter = `?payment_cred=in.(${Object.keys(MINSWAP_POOLS).join(',')})`;
-      const rows = await src.pick(() => k('/asset_utxos', { _asset_list: [[policy, name]], _extended: true }, filter), async () => {
+      const rows = await src.pickHeavy('the pools of ' + coin.id, () => k('/asset_utxos', { _asset_list: [[policy, name]], _extended: true }, filter), async () => {
         const out = [];
         for (const [cred, pool] of Object.entries(MINSWAP_POOLS)) {
           for (const u of await bfAll('/addresses/' + pool.script + '/utxos/' + coin.unit, 5)) {

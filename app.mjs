@@ -15,6 +15,7 @@ import { writeFileSync, renameSync } from 'node:fs';
 import { createEngine, PayError } from './core/engine.mjs';
 import { load, save, validate } from './core/settings.mjs';
 import { createPrices } from './core/prices.mjs';
+import { createPriceWatch } from './core/price-watch.mjs';
 import { createCardano } from './chains/cardano.mjs';
 import { createCardanoSource, serviceOf, serviceUrl } from './chains/cardano-source.mjs';
 import { createWalletPay } from './chains/cardano-wallet.mjs';
@@ -136,6 +137,8 @@ export async function createApp(opt = {}) {
     });
     if (!r.ok) throw new Error('email service answered ' + r.status);
   }
+
+  const priceWatch = createPriceWatch({ settings: () => settings, prices, alert: sendAlert, now: () => Math.floor(Date.now() / 1000), file: DEMO ? null : join(DATA, 'price-watch.json') });
 
   const db = new DatabaseSync(join(DATA, 'pay.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
@@ -607,7 +610,7 @@ export async function createApp(opt = {}) {
           if (limited(req, 'test-email', 3, 3600)) return send(res, 429, { error: 'slow_down', message: 'Only a few test emails an hour, please.' });
           const { to, from } = settings.email_alerts || {};
           if (!to || !from) return send(res, 400, { error: 'no_email', message: 'Fill in "Send to" (and "From") in Settings first.' });
-          try { await sendAlert(settings.name + ': test email', 'This is a test from your ' + settings.name + ' dashboard. Alerts (refund requests, payments that need you, wallet changes, a network watcher not working) arrive like this.'); }
+          try { await sendAlert(settings.name + ': test email', 'This is a test from your ' + settings.name + ' dashboard. Alerts (refund requests, payments that need you, wallet changes, a network watcher not working, a coin without a price) arrive like this.'); }
           catch (e) { return send(res, 502, { error: 'email', message: 'The email service refused it: ' + e.message }); }
           return send(res, 200, { ok: true, message: 'Sent to ' + to + '. Check your inbox (and spam folder).' });
         }
@@ -698,7 +701,7 @@ export async function createApp(opt = {}) {
   /** one round of the background loop: prices now and then, then look at the chains */
   async function tick() {
     if (DEMO) { for (const c of settings.coins) prices.set(c.id, DEMO_PRICES[c.id] ?? (c.kind === 'stable' || /^USD|DJED|iUSD/.test(c.id) ? 1 : 0.5)); sim.tip++; }
-    try { if (!DEMO && n % 15 === 0) await prices.refresh(); await engine.sweep({ wide: n % 30 === 0 }); } catch (e) { console.error('loop', e); }
+    try { if (!DEMO && n % 15 === 0) { await prices.refresh(); await priceWatch.check(); } await engine.sweep({ wide: n % 30 === 0 }); } catch (e) { console.error('loop', e); }
     n++;
   }
   function close() { clearInterval(hitsTimer); try { db.close(); } catch { /* already closed */ } }

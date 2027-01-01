@@ -10,6 +10,7 @@ const DEMETER_GAP = 230;   // milliseconds between two questions: its free plan 
 export const serviceOf = (key) => (/^blockfrost1/.test(String(key || '')) ? 'Demeter' : 'Blockfrost');
 export const serviceUrl = (key, network) => (serviceOf(key) === 'Demeter' ? DEMETER : BLOCKFROST)[network];
 const PAUSE_429 = 15 * 60, PAUSE_ERR = 3 * 60;   // seconds Koios is left alone after a refusal / an error
+const HEAVY_FOR = 6 * 3600;   // seconds a question that was too big for Koios goes straight to the second service
 
 export const busy = (e) => /answered (429|5\d\d)|timeout|aborted|fetch failed|ECONN|ETIMEDOUT|network/i.test(String(e?.message || e));
 
@@ -41,8 +42,29 @@ export function createCardanoSource({ network = 'mainnet', fetchJson, blockfrost
     }
     const r = await viaBlockfrost(); last = 'blockfrost'; return r;
   }
+  /**
+   * A question that may simply be too big for Koios (all pools of a very busy token): when it times out, that says nothing
+   * about Koios itself, so payments keep being read there. Only this question goes to the second service for some hours.
+   */
+  const heavy = new Map();   // question -> until when
+  async function pickHeavy(id, viaKoios, viaBlockfrost) {
+    if (!bfKey()) return viaKoios();
+    if (!koiosPaused() && !(clock() < (heavy.get(id) || 0))) {
+      try { const r = await viaKoios(); heavy.delete(id); return r; } catch (e) {
+        if (!busy(e)) throw e;
+        if (/answered 5\d\d|timeout|aborted|ETIMEDOUT/i.test(String(e?.message || e))) {
+          heavy.set(id, clock() + HEAVY_FOR);
+          log(`cardano: Koios is too slow for ${id} (${e.message}); asking ${serviceOf(bfKey())} for it for ${HEAVY_FOR / 3600} hours, payments stay on Koios`);
+        } else if (/answered 429/.test(e.message)) {   // over the daily or per-second limit: that does concern everything
+          switches++; pausedUntil = clock() + PAUSE_429;
+          log(`cardano: Koios busy (${e.message}); using ${serviceOf(bfKey())} for ${PAUSE_429 / 60} min`);
+        }
+      }
+    }
+    return viaBlockfrost();
+  }
   return {
-    koios: k, blockfrost: bf, pick, bfKey, koiosPaused,
+    koios: k, blockfrost: bf, pick, pickHeavy, bfKey, koiosPaused,
     get blockfrostUrl() { return serviceUrl(bfKey(), network); }, koiosUrl: koios,
     status: () => ({ using: last, koios_paused: koiosPaused(), blockfrost: Boolean(bfKey()), service: bfKey() ? serviceOf(bfKey()) : null, switches }),
   };
